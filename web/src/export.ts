@@ -25,25 +25,94 @@ function triggerDownload(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function serializeStandaloneSvg(svgEl: SVGSVGElement): { xml: string; width: number; height: number } {
-  const clone = svgEl.cloneNode(true) as SVGSVGElement;
-  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+function escapeXml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function todayFormatted(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export interface RadarExportOptions {
+  title: string;
+  subtitle?: string;
+  theme: RadarTheme;
+  statusLabels: {
+    investigated: string;
+    investigating: string;
+    uninvestigated: string;
+  };
+}
+
+function serializeStandaloneSvg(
+  svgEl: SVGSVGElement,
+  opts: RadarExportOptions
+): { xml: string; width: number; height: number } {
+  const { theme, title, subtitle, statusLabels } = opts;
 
   const vb = svgEl.viewBox?.baseVal;
-  const vbW = vb && vb.width > 0 ? vb.width : 760;
-  const vbH = vb && vb.height > 0 ? vb.height : 760;
-  const scale = 1520 / Math.max(vbW, vbH);
-  const outW = Math.round(vbW * scale);
-  const outH = Math.round(vbH * scale);
+  const vbStr =
+    vb && vb.width > 0 && vb.height > 0
+      ? `${vb.x} ${vb.y} ${vb.width} ${vb.height}`
+      : '0 0 760 760';
 
-  clone.setAttribute('width', String(outW));
-  clone.setAttribute('height', String(outH));
+  const clone = svgEl.cloneNode(true) as SVGSVGElement;
+  clone.removeAttribute('class');
+  clone.removeAttribute('style');
+  clone.setAttribute('x', '20');
+  clone.setAttribute('y', '48');
+  clone.setAttribute('width', '760');
+  clone.setAttribute('height', '760');
+  clone.setAttribute('viewBox', vbStr);
 
-  return {
-    xml: new XMLSerializer().serializeToString(clone),
-    width: outW,
-    height: outH,
-  };
+  const innerSvgXml = new XMLSerializer().serializeToString(clone);
+
+  const docW = 800;
+  const docH = 880;
+  const outW = 1600;
+  const outH = 1760;
+
+  const headerTitle = subtitle ? `${title} — ${subtitle}` : title;
+  const fontFamily = '-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Yu Gothic UI&quot;, Meiryo, sans-serif';
+
+  const wrapperXml = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${docW} ${docH}" width="${outW}" height="${outH}">`,
+    `  <rect x="0" y="0" width="${docW}" height="${docH}" fill="${escapeXml(theme.canvasBg)}" />`,
+    `  <g font-family="${fontFamily}">`,
+    `    <text x="24" y="32" font-size="18" font-weight="700" fill="${escapeXml(theme.quadrantLabelColor)}">${escapeXml(headerTitle)}</text>`,
+    `    <text x="776" y="32" font-size="12" font-weight="600" text-anchor="end" fill="${escapeXml(theme.ringLabelColor)}">${escapeXml(todayFormatted())}</text>`,
+    `  </g>`,
+    `  ${innerSvgXml}`,
+    `  <g font-family="${fontFamily}">`,
+    `    <line x1="24" y1="822" x2="776" y2="822" stroke="${escapeXml(theme.ringStroke)}" stroke-width="1" />`,
+    // Investigated (circle)
+    `    <circle cx="38" cy="848" r="7" fill="${escapeXml(theme.investigatedFill)}" stroke="${escapeXml(theme.investigatedStroke)}" stroke-width="1.8" />`,
+    `    <text x="52" y="853" font-size="13" font-weight="600" fill="${escapeXml(theme.blipLabelColor)}">${escapeXml(statusLabels.investigated)}</text>`,
+    // Investigating (diamond)
+    `    <polygon points="154,840 162,848 154,856 146,848" fill="${escapeXml(theme.investigatingFill)}" stroke="${escapeXml(theme.investigatingStroke)}" stroke-width="1.8" />`,
+    `    <text x="169" y="853" font-size="13" font-weight="600" fill="${escapeXml(theme.blipLabelColor)}">${escapeXml(statusLabels.investigating)}</text>`,
+    // Uninvestigated (hollow dashed circle)
+    `    <circle cx="264" cy="848" r="7" fill="${escapeXml(theme.uninvestigatedFill)}" stroke="${escapeXml(theme.uninvestigatedStroke)}" stroke-width="1.8" stroke-dasharray="3 2" />`,
+    `    <text x="278" y="853" font-size="13" font-weight="600" fill="${escapeXml(theme.blipLabelColor)}">${escapeXml(statusLabels.uninvestigated)}</text>`,
+    // Movement indicators on right side
+    `    <polygon points="520,842 526,852 514,852" fill="#059669" />`,
+    `    <text x="532" y="853" font-size="12" font-weight="600" fill="${escapeXml(theme.ringLabelColor)}">昇格</text>`,
+    `    <polygon points="592,852 598,842 586,842" fill="#dc2626" />`,
+    `    <text x="604" y="853" font-size="12" font-weight="600" fill="${escapeXml(theme.ringLabelColor)}">降格</text>`,
+    `    <circle cx="664" cy="848" r="4.5" fill="#2563eb" />`,
+    `    <text x="675" y="853" font-size="12" font-weight="600" fill="${escapeXml(theme.ringLabelColor)}">新着</text>`,
+    `  </g>`,
+    `</svg>`,
+  ].join('\n');
+
+  return { xml: wrapperXml, width: outW, height: outH };
 }
 
 function utf8ToBase64(str: string): string {
@@ -55,15 +124,15 @@ function utf8ToBase64(str: string): string {
   return btoa(binary);
 }
 
-export function downloadRadarSvg(svgEl: SVGSVGElement): void {
-  const { xml } = serializeStandaloneSvg(svgEl);
+export function downloadRadarSvg(svgEl: SVGSVGElement, opts: RadarExportOptions): void {
+  const { xml } = serializeStandaloneSvg(svgEl, opts);
   const fullXml = '<?xml version="1.0" encoding="UTF-8"?>\n' + xml;
   const blob = new Blob([fullXml], { type: 'image/svg+xml;charset=utf-8' });
   triggerDownload(blob, `tech-radar-${todayStamp()}.svg`);
 }
 
-export async function downloadRadarPng(svgEl: SVGSVGElement, bgColor: string): Promise<void> {
-  const { xml, width, height } = serializeStandaloneSvg(svgEl);
+export async function downloadRadarPng(svgEl: SVGSVGElement, opts: RadarExportOptions): Promise<void> {
+  const { xml, width, height } = serializeStandaloneSvg(svgEl, opts);
   // Use data:image/svg+xml;base64 so strict CSP (img-src 'self' data:) never blocks image loading.
   const dataUrl = `data:image/svg+xml;base64,${utf8ToBase64(xml)}`;
 
@@ -80,7 +149,7 @@ export async function downloadRadarPng(svgEl: SVGSVGElement, bgColor: string): P
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D コンテキストが利用できません');
 
-  ctx.fillStyle = bgColor || '#ffffff';
+  ctx.fillStyle = opts.theme.canvasBg || '#ffffff';
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(img, 0, 0, width, height);
 

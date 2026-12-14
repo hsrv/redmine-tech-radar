@@ -422,9 +422,20 @@ function bindEvents(): void {
     renderContent();
   });
 
+  const buildExportOpts = () => ({
+    title: state.data?.title || 'IT Trend Tech Radar',
+    subtitle: state.zoomedQuadrantId ? quadrantName(state.zoomedQuadrantId) : undefined,
+    theme: getActiveTheme(),
+    statusLabels: {
+      investigated: statusLabel('investigated'),
+      investigating: statusLabel('investigating'),
+      uninvestigated: statusLabel('uninvestigated'),
+    },
+  });
+
   document.getElementById('btn-export-svg')!.addEventListener('click', () => {
     const svg = document.querySelector<SVGSVGElement>('#radar-canvas svg');
-    if (svg) downloadRadarSvg(svg);
+    if (svg) downloadRadarSvg(svg, buildExportOpts());
   });
 
   document.getElementById('btn-export-png')!.addEventListener('click', async () => {
@@ -433,7 +444,7 @@ function bindEvents(): void {
     const btn = document.getElementById('btn-export-png')!;
     btn.textContent = '生成中...';
     try {
-      await downloadRadarPng(svg, getActiveTheme().canvasBg);
+      await downloadRadarPng(svg, buildExportOpts());
     } catch (e) {
       state.error = e instanceof Error ? e.message : 'PNG画像の生成に失敗しました';
       renderContent();
