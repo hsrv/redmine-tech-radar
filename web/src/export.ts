@@ -6,6 +6,8 @@ export interface ExportFormatHelpers {
   ringName: (id: string) => string;
   statusLabel: (status: TechItem['investigationStatus']) => string;
   formatDate: (iso: string) => string;
+  mdHeaders: readonly string[];
+  csvHeaders: readonly string[];
 }
 
 function todayStamp(): string {
@@ -49,13 +51,18 @@ export interface RadarExportOptions {
     investigating: string;
     uninvestigated: string;
   };
+  movementLabels: {
+    up: string;
+    down: string;
+    newLabel: string;
+  };
 }
 
 function serializeStandaloneSvg(
   svgEl: SVGSVGElement,
   opts: RadarExportOptions
 ): { xml: string; width: number; height: number } {
-  const { theme, title, subtitle, statusLabels } = opts;
+  const { theme, title, subtitle, statusLabels, movementLabels } = opts;
 
   const vb = svgEl.viewBox?.baseVal;
   const vbStr =
@@ -102,12 +109,12 @@ function serializeStandaloneSvg(
     `    <circle cx="264" cy="848" r="7" fill="${escapeXml(theme.uninvestigatedFill)}" stroke="${escapeXml(theme.uninvestigatedStroke)}" stroke-width="1.8" stroke-dasharray="3 2" />`,
     `    <text x="278" y="853" font-size="13" font-weight="600" fill="${escapeXml(theme.blipLabelColor)}">${escapeXml(statusLabels.uninvestigated)}</text>`,
     // Movement indicators on right side
-    `    <polygon points="520,842 526,852 514,852" fill="#059669" />`,
-    `    <text x="532" y="853" font-size="12" font-weight="600" fill="${escapeXml(theme.ringLabelColor)}">昇格</text>`,
+    `    <polygon points="500,842 506,852 494,852" fill="#059669" />`,
+    `    <text x="512" y="853" font-size="12" font-weight="600" fill="${escapeXml(theme.ringLabelColor)}">${escapeXml(movementLabels.up)}</text>`,
     `    <polygon points="592,852 598,842 586,842" fill="#dc2626" />`,
-    `    <text x="604" y="853" font-size="12" font-weight="600" fill="${escapeXml(theme.ringLabelColor)}">降格</text>`,
-    `    <circle cx="664" cy="848" r="4.5" fill="#2563eb" />`,
-    `    <text x="675" y="853" font-size="12" font-weight="600" fill="${escapeXml(theme.ringLabelColor)}">新着</text>`,
+    `    <text x="604" y="853" font-size="12" font-weight="600" fill="${escapeXml(theme.ringLabelColor)}">${escapeXml(movementLabels.down)}</text>`,
+    `    <circle cx="694" cy="848" r="4.5" fill="#2563eb" />`,
+    `    <text x="705" y="853" font-size="12" font-weight="600" fill="${escapeXml(theme.ringLabelColor)}">${escapeXml(movementLabels.newLabel)}</text>`,
     `  </g>`,
     `</svg>`,
   ].join('\n');
@@ -163,7 +170,7 @@ function escapeMdCell(s: string): string {
 }
 
 export function buildMarkdownTable(items: TechItem[], h: ExportFormatHelpers): string {
-  const header = '| 技術名 | 象限 | リング | 調査状況 | 票数 | タグ | 更新日 | Redmine |';
+  const header = `| ${h.mdHeaders.join(' | ')} |`;
   const sep = '| --- | --- | --- | --- | ---: | --- | --- | --- |';
   const rows = items.map((it) => {
     const tags = (it.tags ?? []).map((t) => `#${t}`).join(' ');
@@ -180,8 +187,7 @@ function escapeCsvCell(s: string): string {
 }
 
 export function downloadCsv(items: TechItem[], h: ExportFormatHelpers): void {
-  const header = ['ID', '技術名', '象限', 'リング', '調査状況', 'Redmineステータス', '票数', 'タグ', '更新日', '概要', 'RedmineURL'];
-  const lines = [header.map(escapeCsvCell).join(',')];
+  const lines = [h.csvHeaders.map(escapeCsvCell).join(',')];
   for (const it of items) {
     lines.push(
       [

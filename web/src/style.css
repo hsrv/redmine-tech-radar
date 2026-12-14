@@ -1,16 +1,43 @@
 :root {
   --bg: #f8fafc;
   --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --surface-hover: #f1f5f9;
   --border: #e2e8f0;
+  --input-border: #cbd5e1;
   --text: #0f172a;
   --muted: #64748b;
   --primary: #2563eb;
   --primary-hover: #1d4ed8;
+  --primary-soft: #eff6ff;
+  --pill-bg: #e2e8f0;
+  --pill-text: #334155;
   --investigated: #10b981;
   --investigating: #f59e0b;
   --uninvestigated: #64748b;
   --danger: #dc2626;
   --shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 4px 10px -4px rgba(15, 23, 42, 0.05);
+}
+
+:root[data-ui-theme='dark'] {
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-subtle: #1e293b;
+  --surface-hover: #1f2937;
+  --border: #334155;
+  --input-border: #475569;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --primary-soft: #1e3a5f;
+  --pill-bg: #1e293b;
+  --pill-text: #cbd5e1;
+  --investigated: #34d399;
+  --investigating: #fbbf24;
+  --uninvestigated: #94a3b8;
+  --danger: #f87171;
+  --shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.45), 0 4px 10px -4px rgba(0, 0, 0, 0.3);
 }
 
 * {
@@ -87,7 +114,7 @@ body {
 }
 
 .btn:hover {
-  background: #f1f5f9;
+  background: var(--surface-hover);
 }
 
 .btn:disabled {
@@ -140,9 +167,11 @@ body {
 .search-input {
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--input-border);
   border-radius: 8px;
   font-size: 0.92rem;
+  background: var(--surface);
+  color: var(--text);
   outline: none;
 }
 
@@ -172,7 +201,7 @@ body {
 }
 
 .chip.is-active {
-  background: #eff6ff;
+  background: var(--primary-soft);
   border-color: var(--primary);
   color: var(--primary);
 }
@@ -186,10 +215,11 @@ body {
 .select-input {
   width: 100%;
   padding: 7px 8px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--input-border);
   border-radius: 8px;
   font-size: 0.82rem;
   background: var(--surface);
+  color: var(--text);
 }
 
 .list-meta {
@@ -221,13 +251,13 @@ body {
 }
 
 .item-row:hover {
-  border-color: #93c5fd;
-  background: #f8fafc;
+  border-color: var(--primary);
+  background: var(--surface-subtle);
 }
 
 .item-row.is-selected {
   border-color: var(--primary);
-  background: #eff6ff;
+  background: var(--primary-soft);
 }
 
 .item-row-top {
@@ -291,8 +321,8 @@ body {
 }
 
 .ring-pill {
-  background: #e2e8f0;
-  color: #334155;
+  background: var(--pill-bg);
+  color: var(--pill-text);
   padding: 1px 7px;
   border-radius: 6px;
   font-weight: 600;
@@ -408,7 +438,7 @@ body {
 
 .theme-picker select {
   padding: 4px 8px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--input-border);
   border-radius: 6px;
   font-size: 0.8rem;
   background: var(--surface);
@@ -448,9 +478,9 @@ body {
 .empty-box {
   text-align: center;
   padding: 24px 12px;
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed var(--input-border);
   border-radius: 10px;
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 .empty-box p {
@@ -504,7 +534,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 .meta-grid {
@@ -536,9 +566,9 @@ body {
 .md-content blockquote {
   margin: 10px 0;
   padding: 8px 12px;
-  border-left: 3px solid #94a3b8;
-  background: #f8fafc;
-  color: #334155;
+  border-left: 3px solid var(--muted);
+  background: var(--surface-subtle);
+  color: var(--text);
   font-size: 0.9rem;
 }
 
@@ -557,7 +587,7 @@ body {
 }
 
 .md-table th {
-  background: #f1f5f9;
+  background: var(--surface-hover);
   font-weight: 700;
 }
 
@@ -571,7 +601,7 @@ body {
 }
 
 .md-content code {
-  background: #f1f5f9;
+  background: var(--surface-hover);
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 0.85em;
@@ -589,7 +619,7 @@ body {
 }
 
 .journal-card {
-  background: #f8fafc;
+  background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
@@ -655,10 +685,12 @@ body {
 .form-field textarea {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--input-border);
   border-radius: 8px;
   font-size: 0.9rem;
   font-family: inherit;
+  background: var(--surface);
+  color: var(--text);
 }
 
 .dup-warning {
@@ -748,7 +780,7 @@ body {
 .progress-track {
   flex: 1;
   height: 8px;
-  background: #e2e8f0;
+  background: var(--border);
   border-radius: 999px;
   overflow: hidden;
   display: flex;
@@ -794,9 +826,9 @@ body {
 }
 
 .tag-pill {
-  background: #f1f5f9;
-  color: #334155;
-  border: 1px solid #e2e8f0;
+  background: var(--surface-hover);
+  color: var(--text);
+  border: 1px solid var(--border);
   padding: 1px 6px;
   border-radius: 6px;
   font-size: 0.7rem;
@@ -814,7 +846,7 @@ body {
   gap: 5px;
   padding: 6px 11px;
   border-radius: 8px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--input-border);
   background: var(--surface);
   font-size: 0.82rem;
   font-weight: 600;
@@ -825,11 +857,11 @@ body {
 .vote-btn:hover:not(:disabled) {
   border-color: var(--primary);
   color: var(--primary);
-  background: #eff6ff;
+  background: var(--primary-soft);
 }
 
 .vote-btn.is-voted {
-  background: #eff6ff;
+  background: var(--primary-soft);
   border-color: var(--primary);
   color: var(--primary);
 }
@@ -837,7 +869,7 @@ body {
 .user-pill {
   font-size: 0.78rem;
   color: var(--muted);
-  background: #f1f5f9;
+  background: var(--surface-hover);
   padding: 4px 10px;
   border-radius: 999px;
 }
@@ -882,7 +914,7 @@ body {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  background: #f1f5f9;
+  background: var(--surface-hover);
   padding: 3px;
   border-radius: 8px;
   gap: 2px;
@@ -925,7 +957,7 @@ body {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #f8fafc;
+  background: var(--surface-subtle);
   margin-bottom: 6px;
   text-decoration: none;
   color: var(--text);
@@ -934,7 +966,7 @@ body {
 
 .attachment-item:hover {
   border-color: var(--primary);
-  background: #eff6ff;
+  background: var(--primary-soft);
 }
 
 .attachment-meta {
@@ -945,7 +977,7 @@ body {
 /* Color picker panel */
 .color-picker-panel {
   border: 1px solid var(--border);
-  background: #f8fafc;
+  background: var(--surface-subtle);
   border-radius: 10px;
   padding: 12px 14px;
   margin-bottom: 12px;
