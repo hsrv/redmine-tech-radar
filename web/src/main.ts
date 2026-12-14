@@ -434,6 +434,9 @@ function bindEvents(): void {
     btn.textContent = '生成中...';
     try {
       await downloadRadarPng(svg, getActiveTheme().canvasBg);
+    } catch (e) {
+      state.error = e instanceof Error ? e.message : 'PNG画像の生成に失敗しました';
+      renderContent();
     } finally {
       btn.textContent = 'PNG保存';
     }
@@ -1007,22 +1010,28 @@ function renderContent(): void {
     .map((t) => `<option value="${escapeHtml(t.id)}"${baseThemeId === t.id ? ' selected' : ''}>${escapeHtml(t.label)}</option>`)
     .join('');
 
-  // Zoom bar
+  // Modern segmented quadrant zoom switcher
   const zoomEl = document.getElementById('zoom-controls')!;
-  if (state.zoomedQuadrantId) {
-    zoomEl.innerHTML = `
-      <span class="zoom-banner">
-        拡大表示中: <strong>${escapeHtml(quadrantName(state.zoomedQuadrantId))}</strong>
-        <button type="button" class="btn btn-sm" id="btn-reset-zoom">← 全体表示に戻る</button>
-      </span>
-    `;
-    document.getElementById('btn-reset-zoom')?.addEventListener('click', () => {
-      state.zoomedQuadrantId = null;
+  zoomEl.innerHTML = `
+    <div class="zoom-tabs" role="tablist" aria-label="象限ズーム切替">
+      <button type="button" class="zoom-tab${state.zoomedQuadrantId === null ? ' is-active' : ''}" data-zoom-id="">全体</button>
+      ${state.data.quadrants
+        .map(
+          (q) => `
+          <button type="button" class="zoom-tab${state.zoomedQuadrantId === q.id ? ' is-active' : ''}" data-zoom-id="${escapeHtml(q.id)}">
+            ${escapeHtml(q.name)}
+          </button>`
+        )
+        .join('')}
+    </div>
+  `;
+  zoomEl.querySelectorAll<HTMLButtonElement>('[data-zoom-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.zoomId || null;
+      state.zoomedQuadrantId = state.zoomedQuadrantId === id ? null : id;
       renderContent();
     });
-  } else {
-    zoomEl.innerHTML = '<span class="muted" style="font-size:0.78rem">象限名をクリックすると1象限を拡大表示できます</span>';
-  }
+  });
 
   renderColorPicker(activeTheme);
 

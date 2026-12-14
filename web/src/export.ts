@@ -25,52 +25,68 @@ function triggerDownload(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function serializeStandaloneSvg(svgEl: SVGSVGElement): string {
+function serializeStandaloneSvg(svgEl: SVGSVGElement): { xml: string; width: number; height: number } {
   const clone = svgEl.cloneNode(true) as SVGSVGElement;
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  if (!clone.getAttribute('width')) {
-    clone.setAttribute('width', '1200');
-    clone.setAttribute('height', '1200');
+
+  const vb = svgEl.viewBox?.baseVal;
+  const vbW = vb && vb.width > 0 ? vb.width : 760;
+  const vbH = vb && vb.height > 0 ? vb.height : 760;
+  const scale = 1520 / Math.max(vbW, vbH);
+  const outW = Math.round(vbW * scale);
+  const outH = Math.round(vbH * scale);
+
+  clone.setAttribute('width', String(outW));
+  clone.setAttribute('height', String(outH));
+
+  return {
+    xml: new XMLSerializer().serializeToString(clone),
+    width: outW,
+    height: outH,
+  };
+}
+
+function utf8ToBase64(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
   }
-  return new XMLSerializer().serializeToString(clone);
+  return btoa(binary);
 }
 
 export function downloadRadarSvg(svgEl: SVGSVGElement): void {
-  const xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + serializeStandaloneSvg(svgEl);
-  const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+  const { xml } = serializeStandaloneSvg(svgEl);
+  const fullXml = '<?xml version="1.0" encoding="UTF-8"?>\n' + xml;
+  const blob = new Blob([fullXml], { type: 'image/svg+xml;charset=utf-8' });
   triggerDownload(blob, `tech-radar-${todayStamp()}.svg`);
 }
 
 export async function downloadRadarPng(svgEl: SVGSVGElement, bgColor: string): Promise<void> {
-  const svgStr = serializeStandaloneSvg(svgEl);
-  const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(svgBlob);
+  const { xml, width, height } = serializeStandaloneSvg(svgEl);
+  // Use data:image/svg+xml;base64 so strict CSP (img-src 'self' data:) never blocks image loading.
+  const dataUrl = `data:image/svg+xml;base64,${utf8ToBase64(xml)}`;
 
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error('SVGの画像変換に失敗しました'));
-      i.src = url;
-    });
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error('SVGのPNG変換に失敗しました'));
+    i.src = dataUrl;
+  });
 
-    const size = 1520;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas 2D コンテキストが利用できません');
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D コンテキストが利用できません');
 
-    ctx.fillStyle = bgColor || '#ffffff';
-    ctx.fillRect(0, 0, size, size);
-    ctx.drawImage(img, 0, 0, size, size);
+  ctx.fillStyle = bgColor || '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
 
-    const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (!pngBlob) throw new Error('PNG生成に失敗しました');
-    triggerDownload(pngBlob, `tech-radar-${todayStamp()}.png`);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!pngBlob) throw new Error('PNGデータの生成に失敗しました');
+  triggerDownload(pngBlob, `tech-radar-${todayStamp()}.png`);
 }
 
 function escapeMdCell(s: string): string {

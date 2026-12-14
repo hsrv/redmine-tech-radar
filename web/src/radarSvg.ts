@@ -16,6 +16,61 @@ export interface RadarRenderOptions {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+type ViewBoxTuple = [number, number, number, number];
+
+let currentViewBox: ViewBoxTuple = [0, 0, 760, 760];
+let activeAnimFrame: number | null = null;
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function formatViewBox(vb: ViewBoxTuple): string {
+  return `${vb[0].toFixed(1)} ${vb[1].toFixed(1)} ${vb[2].toFixed(1)} ${vb[3].toFixed(1)}`;
+}
+
+function animateViewBox(svg: SVGSVGElement, from: ViewBoxTuple, to: ViewBoxTuple, durationMs = 360): void {
+  if (activeAnimFrame !== null) {
+    cancelAnimationFrame(activeAnimFrame);
+    activeAnimFrame = null;
+  }
+
+  const same =
+    Math.abs(from[0] - to[0]) < 0.5 &&
+    Math.abs(from[1] - to[1]) < 0.5 &&
+    Math.abs(from[2] - to[2]) < 0.5 &&
+    Math.abs(from[3] - to[3]) < 0.5;
+  if (same) {
+    currentViewBox = [...to];
+    svg.setAttribute('viewBox', formatViewBox(to));
+    return;
+  }
+
+  const start = performance.now();
+  const step = (now: number) => {
+    const rawT = Math.min(1, (now - start) / durationMs);
+    const e = easeOutCubic(rawT);
+    const next: ViewBoxTuple = [
+      from[0] + (to[0] - from[0]) * e,
+      from[1] + (to[1] - from[1]) * e,
+      from[2] + (to[2] - from[2]) * e,
+      from[3] + (to[3] - from[3]) * e,
+    ];
+    currentViewBox = next;
+    svg.setAttribute('viewBox', formatViewBox(next));
+
+    if (rawT < 1) {
+      activeAnimFrame = requestAnimationFrame(step);
+    } else {
+      activeAnimFrame = null;
+      currentViewBox = [...to];
+    }
+  };
+
+  svg.setAttribute('viewBox', formatViewBox(from));
+  activeAnimFrame = requestAnimationFrame(step);
+}
+
 function el<K extends keyof SVGElementTagNameMap>(
   tag: K,
   attrs: Record<string, string | number> = {}
@@ -60,17 +115,17 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
   const qIndexMap = new Map(quadrants.map((q, i) => [q.id, i]));
   const zoomedIdx = zoomedQuadrantId ? (qIndexMap.get(zoomedQuadrantId) ?? -1) : -1;
 
-  // Compute viewBox for full view or zoomed single-quadrant view.
-  const quadrantViewBoxes = [
-    '350 0 410 410',   // Q0: Top-Right
-    '350 350 410 410', // Q1: Bottom-Right
-    '0 350 410 410',   // Q2: Bottom-Left
-    '0 0 410 410',     // Q3: Top-Left
+  // Target viewBox for smooth camera pan & zoom.
+  const quadrantViewBoxes: ViewBoxTuple[] = [
+    [355, 5, 400, 400],   // Q0: Top-Right
+    [355, 355, 400, 400], // Q1: Bottom-Right
+    [5, 355, 400, 400],   // Q2: Bottom-Left
+    [5, 5, 400, 400],     // Q3: Top-Left
   ];
-  const viewBox = zoomedIdx >= 0 ? quadrantViewBoxes[zoomedIdx % 4] : `0 0 ${size} ${size}`;
+  const targetViewBox: ViewBoxTuple = zoomedIdx >= 0 ? quadrantViewBoxes[zoomedIdx % 4] : [0, 0, size, size];
 
   const svg = el('svg', {
-    viewBox,
+    viewBox: formatViewBox(currentViewBox),
     class: 'radar-svg',
     role: 'img',
     'aria-label': 'Technology Radar',
@@ -82,10 +137,12 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
   embeddedStyle.textContent = `
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; }
     .radar-ring-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; }
-    .radar-quadrant-label { font-size: 13px; font-weight: 700; cursor: pointer; }
+    .radar-quadrant-label { font-size: 13px; font-weight: 700; cursor: pointer; transition: opacity 0.25s ease; }
     .radar-quadrant-label:hover { text-decoration: underline; }
+    .radar-blip { cursor: pointer; transition: opacity 0.25s ease, transform 0.2s ease; }
+    .radar-blip.is-dimmed { opacity: 0.16; }
+    .radar-blip.is-out-of-focus { opacity: 0.05; pointer-events: none; }
     .radar-blip-label { font-size: 11px; font-weight: 600; paint-order: stroke; stroke-width: 3px; stroke-linejoin: round; }
-    .radar-blip.is-dimmed { opacity: 0.18; }
   `;
   svg.appendChild(embeddedStyle);
 
@@ -116,14 +173,17 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
     svg.appendChild(el('line', { x1: cx, y1: cy - maxR, x2: cx, y2: cy + maxR, stroke: theme.axisStroke, 'stroke-width': 1.25 }));
   }
 
-  // Ring labels along the horizontal axis.
+  // Ring labels placed on the visible horizontal axis (left side when zoomed into Q2/Q3, right side otherwise).
+  const showLeftRingLabels = zoomedIdx === 2 || zoomedIdx === 3;
   rings.forEach((ring, idx) => {
     const innerR = ringStep * idx;
     const outerR = ringStep * (idx + 1);
     const midR = (innerR + outerR) / 2;
+    const labelX = showLeftRingLabels ? cx - midR : cx + midR;
+    const labelY = zoomedIdx === 1 || zoomedIdx === 2 ? cy + 14 : cy - 6;
     const label = el('text', {
-      x: cx + midR,
-      y: cy - 6,
+      x: labelX,
+      y: labelY,
       'text-anchor': 'middle',
       class: 'radar-ring-label',
       fill: theme.ringLabelColor,
@@ -134,10 +194,10 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
 
   // Quadrant labels placed neatly in corners (clickable to zoom into that quadrant).
   const quadrantCorners: Array<{ x: number; y: number; anchor: string }> = [
-    { x: size - 16, y: 28, anchor: 'end' },        // Q0: Top-Right
-    { x: size - 16, y: size - 16, anchor: 'end' }, // Q1: Bottom-Right
-    { x: 16, y: size - 16, anchor: 'start' },      // Q2: Bottom-Left
-    { x: 16, y: 28, anchor: 'start' },             // Q3: Top-Left
+    { x: size - 18, y: 30, anchor: 'end' },        // Q0: Top-Right
+    { x: size - 18, y: size - 18, anchor: 'end' }, // Q1: Bottom-Right
+    { x: 18, y: size - 18, anchor: 'start' },      // Q2: Bottom-Left
+    { x: 18, y: 30, anchor: 'start' },             // Q3: Top-Left
   ];
   quadrants.forEach((q, idx) => {
     const pos = quadrantCorners[idx % 4];
@@ -148,8 +208,9 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
       'text-anchor': pos.anchor,
       class: 'radar-quadrant-label',
       fill: theme.quadrantLabelColor,
+      opacity: zoomedIdx >= 0 && !isThisZoomed ? 0.15 : 1,
     });
-    text.textContent = isThisZoomed ? `${q.name}（クリックで全体表示）` : `${q.name} ⌕`;
+    text.textContent = isThisZoomed ? `${q.name}` : q.name;
     text.addEventListener('click', () => onToggleZoom(isThisZoomed ? null : q.id));
     svg.appendChild(text);
   });
@@ -186,7 +247,6 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
     const minR = ri * ringStep + 18;
     const maxRingR = (ri + 1) * ringStep - 16;
 
-    // Sort deterministically by ID.
     items.sort((a, b) => a.id - b.id);
 
     items.forEach((item, idx) => {
@@ -200,14 +260,20 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
       const x = cx + Math.cos(angle) * r;
       const y = cy + Math.sin(angle) * r;
 
+      const isOutOfFocus = zoomedIdx >= 0 && qi !== zoomedIdx;
       const isMatched = matchedIds.has(item.id);
       const isSelected = selectedId === item.id;
       const style = statusStyle(item.investigationStatus, theme);
 
+      const classes = ['radar-blip'];
+      if (isOutOfFocus) classes.push('is-out-of-focus');
+      else if (!isMatched) classes.push('is-dimmed');
+      if (isSelected) classes.push('is-selected');
+
       const g = el('g', {
         transform: `translate(${x.toFixed(1)}, ${y.toFixed(1)})`,
-        class: `radar-blip${isMatched ? '' : ' is-dimmed'}${isSelected ? ' is-selected' : ''}`,
-        tabindex: '0',
+        class: classes.join(' '),
+        tabindex: isOutOfFocus ? '-1' : '0',
         role: 'button',
         'aria-label': `${item.name} (${item.redmineStatusName})`,
       });
@@ -291,8 +357,8 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
         );
       }
 
-      // Short label beside matched blips (always show when zoomed in, or when total count <= 60).
-      if (isMatched && (zoomedIdx >= 0 || allItems.length <= 60)) {
+      // Short label beside matched blips (always show when zoomed into this quadrant, or when total count <= 60).
+      if (!isOutOfFocus && isMatched && (zoomedIdx >= 0 || allItems.length <= 60)) {
         const maxLen = zoomedIdx >= 0 ? 24 : 16;
         const shortName = item.name.length > maxLen ? item.name.slice(0, maxLen - 1) + '…' : item.name;
         const lbl = el('text', {
@@ -324,4 +390,7 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
   svg.appendChild(plotsLayer);
   container.innerHTML = '';
   container.appendChild(svg);
+
+  // Smoothly animate viewBox from previous state to target state.
+  animateViewBox(svg, currentViewBox, targetViewBox, 360);
 }
