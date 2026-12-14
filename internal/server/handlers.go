@@ -14,7 +14,6 @@ import (
 
 	"github.com/hsrv/redmine-tech-radar/internal/config"
 	"github.com/hsrv/redmine-tech-radar/internal/model"
-	"github.com/hsrv/redmine-tech-radar/internal/redmine"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -33,40 +32,6 @@ func (s *Server) handleGetMeta(w http.ResponseWriter, r *http.Request) {
 		Quadrants:      p.Quadrants,
 		Rings:          p.Rings,
 		Statuses:       p.Statuses,
-	})
-}
-
-func (s *Server) handleCheckDuplicate(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimSpace(r.URL.Query().Get("name"))
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "name クエリパラメータは必須です")
-		return
-	}
-	if len([]rune(name)) > 120 {
-		writeError(w, http.StatusBadRequest, "name は120文字以内で指定してください")
-		return
-	}
-
-	var items []model.TechItem
-	if cached, ok := s.radarCache.Get(); ok {
-		items = cached.Items
-	} else {
-		var err error
-		items, err = s.provider.ListItems(r.Context())
-		if err != nil {
-			writeError(w, http.StatusBadGateway, "Redmineからデータ取得に失敗しました")
-			return
-		}
-		s.radarCache.Set(s.buildRadarPayload(items))
-	}
-
-	dups := redmine.FindDuplicateCandidates(items, name)
-	if dups == nil {
-		dups = []model.TechItem{}
-	}
-	writeJSON(w, http.StatusOK, model.DuplicateCheckResponse{
-		Query:      name,
-		Duplicates: dups,
 	})
 }
 

@@ -38,7 +38,6 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/meta", s.handleGetMeta)
 	s.mux.HandleFunc("GET /api/radar", s.handleGetRadar)
-	s.mux.HandleFunc("GET /api/items/check-duplicate", s.handleCheckDuplicate)
 	s.mux.HandleFunc("GET /api/items/{id}", s.handleGetItemDetail)
 	s.mux.HandleFunc("POST /api/items", s.handleCreateItem)
 	s.mux.HandleFunc("POST /api/items/{id}/vote", s.handleVoteItem)

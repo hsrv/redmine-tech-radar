@@ -142,20 +142,7 @@ func TestSkillAPIsAndSubmitTokenSecurity(t *testing.T) {
 		t.Fatalf("unexpected meta: %+v", meta)
 	}
 
-	// 2. GET /api/items/check-duplicate
-	req = httptest.NewRequest(http.MethodGet, "/api/items/check-duplicate?name=bun", nil)
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 on check-duplicate, got %d", rec.Code)
-	}
-	var dupResp model.DuplicateCheckResponse
-	_ = json.Unmarshal(rec.Body.Bytes(), &dupResp)
-	if len(dupResp.Duplicates) != 1 {
-		t.Fatalf("expected 1 duplicate for bun, got %d", len(dupResp.Duplicates))
-	}
-
-	// 3. POST /api/items without token -> 401
+	// 2. POST /api/items without token -> 401
 	body := []byte(`{"name":"DuckDB","quadrantId":"platforms","description":"## 概要\n高速分析DB","tags":["sql","analytics"]}`)
 	req = httptest.NewRequest(http.MethodPost, "/api/items", bytes.NewReader(body))
 	rec = httptest.NewRecorder()

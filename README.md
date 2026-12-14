@@ -28,7 +28,7 @@ Redmineで管理しているITトレンド・技術調査チケットを、社�
    - 入力中に既存技術との類似・重複候補をリアルタイム提示して二重起票を防止
    - IISリバースプロキシの認証ヘッダー連携（信頼プロキシIP限定）でリクエスト者名を自動入力可能
 5. **運用・導入・通知・AI入力補助 Skill サポート**
-   - **同梱 Agent Skill（URL分析→セキュアHTTP API投稿）**：`.agents/skills/redmine-tech-radar-submit/` を同梱。Skillフォルダ単体で動作（リポジトリや `.exe` 不要）し、稼働中サーバーの `/api/meta`・`/api/items/check-duplicate`・`POST /api/items`（任意 Bearer トークン保護・象限ホワイトリスト検証・評価改ざん防止）経由で安全に投稿できます。
+   - **同梱 Agent Skill（URL分析→セキュアHTTP API投稿）**：`.agents/skills/redmine-tech-radar-submit/` を同梱。Skillフォルダ単体で動作（リポジトリや `.exe` 不要）し、稼働中サーバーの `/api/meta`・`POST /api/items`（任意 Bearer トークン保護・象限ホワイトリスト検証・評価改ざん防止）経由で安全に投稿できます。
    - **`config.yaml` 自動生成コマンド**：`.\redmine-tech-radar.exe -discover-redmine -redmine-url https://redmine.example.local -project tech-trends -out config.yaml`
    - 設定診断コマンド：`.\redmine-tech-radar.exe -config .\config.yaml -check-config`
    - **週次ダイジェスト通知 CLI（Microsoft Teams Adaptive Card）**：`.\redmine-tech-radar.exe -config .\config.yaml -notify-digest`（`-dry-run` で送信前プレビュー可）

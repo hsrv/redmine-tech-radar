@@ -160,9 +160,3 @@ type MetaPayload struct {
 	Rings          []RingMeta     `json:"rings"`
 	Statuses       []StatusMeta   `json:"statuses"`
 }
-
-// DuplicateCheckResponse is returned by GET /api/items/check-duplicate.
-type DuplicateCheckResponse struct {
-	Query      string     `json:"query"`
-	Duplicates []TechItem `json:"duplicates"`
-}
