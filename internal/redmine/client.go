@@ -21,6 +21,7 @@ type Provider interface {
 	ListItems(ctx context.Context) ([]model.TechItem, error)
 	GetItemDetail(ctx context.Context, id int) (*model.TechItemDetail, error)
 	CreateItem(ctx context.Context, req model.CreateItemRequest) (*model.TechItem, error)
+	VoteItem(ctx context.Context, id int, voter string) (int, error)
 }
 
 // Client communicates with a configured Redmine instance over REST API.
@@ -81,6 +82,7 @@ type redmineIssue struct {
 	AssignedTo   *redmineRef          `json:"assigned_to,omitempty"`
 	Subject      string               `json:"subject"`
 	Description  string               `json:"description"`
+	CreatedOn    string               `json:"created_on"`
 	UpdatedOn    string               `json:"updated_on"`
 	CustomFields []redmineCustomField `json:"custom_fields"`
 	Journals     []redmineJournal     `json:"journals"`
@@ -187,6 +189,43 @@ func (c *Client) CreateItem(ctx context.Context, req model.CreateItemRequest) (*
 
 	item := mapIssueToItem(c.cfg, resp.Issue)
 	return &item, nil
+}
+
+func (c *Client) VoteItem(ctx context.Context, id int, voter string) (int, error) {
+	if id <= 0 {
+		return 0, fmt.Errorf("invalid issue id")
+	}
+	endpoint := fmt.Sprintf("%s/issues/%d.json", c.cfg.Redmine.BaseURL, id)
+	var current issueDetailResponse
+	if err := c.doJSON(ctx, http.MethodGet, endpoint, nil, &current); err != nil {
+		return 0, fmt.Errorf("fetch issue %d for vote: %w", id, err)
+	}
+	if !projectMatches(c.cfg.Redmine.ProjectID, current.Issue.Project) {
+		return 0, fmt.Errorf("issue %d does not belong to configured project", id)
+	}
+
+	newVotes := extractVotes(c.cfg, current.Issue) + 1
+	issueUpdate := map[string]interface{}{}
+	if c.cfg.Mapping.VotesFieldID > 0 {
+		issueUpdate["custom_fields"] = []map[string]interface{}{
+			{
+				"id":    c.cfg.Mapping.VotesFieldID,
+				"value": strconv.Itoa(newVotes),
+			},
+		}
+	} else {
+		note := "[+1 気になる] Tech Radar から関心表明がありました"
+		if v := strings.TrimSpace(voter); v != "" {
+			note = fmt.Sprintf("[+1 気になる] %s さんが関心表明しました (Tech Radar)", v)
+		}
+		issueUpdate["notes"] = note
+	}
+
+	payload := map[string]interface{}{"issue": issueUpdate}
+	if err := c.doJSON(ctx, http.MethodPut, endpoint, payload, nil); err != nil {
+		return 0, fmt.Errorf("update vote on issue %d: %w", id, err)
+	}
+	return newVotes, nil
 }
 
 func (c *Client) doJSON(ctx context.Context, method, endpoint string, body interface{}, out interface{}) error {

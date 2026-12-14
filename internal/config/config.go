@@ -20,11 +20,14 @@ type Config struct {
 }
 
 type ServerConfig struct {
-	Listen       string             `yaml:"listen"`
-	BasePath     string             `yaml:"base_path"`
-	Title        string             `yaml:"title"`
-	DefaultTheme string             `yaml:"default_theme"`
-	RadarColors  *model.RadarColors `yaml:"radar_colors"`
+	Listen            string             `yaml:"listen"`
+	BasePath          string             `yaml:"base_path"`
+	Title             string             `yaml:"title"`
+	DefaultTheme      string             `yaml:"default_theme"`
+	RecentDays        int                `yaml:"recent_days"`
+	TrustedUserHeader string             `yaml:"trusted_user_header"` // e.g. "X-Remote-User" (only trusted from trusted_proxies)
+	TrustedProxies    []string           `yaml:"trusted_proxies"`
+	RadarColors       *model.RadarColors `yaml:"radar_colors"`
 }
 
 type RedmineConfig struct {
@@ -36,6 +39,7 @@ type RedmineConfig struct {
 	TimeoutSeconds        int    `yaml:"timeout_seconds"`
 	CacheTTLSeconds       int    `yaml:"cache_ttl_seconds"`
 	AllowCreate           bool   `yaml:"allow_create"`
+	AllowVote             bool   `yaml:"allow_vote"`
 	CreateDefaultStatusID int    `yaml:"create_default_status_id"`
 	CreateRateLimitPerMin int    `yaml:"create_rate_limit_per_min"`
 }
@@ -47,6 +51,10 @@ type MappingConfig struct {
 
 	RingFieldID int           `yaml:"ring_field_id"`
 	Rings       []RingMapping `yaml:"rings"`
+
+	TagsFieldID     int `yaml:"tags_field_id"`     // optional: comma-separated or multi-value custom field
+	MovementFieldID int `yaml:"movement_field_id"` // optional: "new", "up", "down", "none"
+	VotesFieldID    int `yaml:"votes_field_id"`    // optional: integer custom field for +1 votes
 
 	Statuses StatusMappings `yaml:"statuses"`
 }
@@ -79,9 +87,11 @@ type StatusMapping struct {
 func DefaultConfig() *Config {
 	return &Config{
 		Server: ServerConfig{
-			Listen:       "127.0.0.1:8080",
-			Title:        "IT Trend Tech Radar",
-			DefaultTheme: "default",
+			Listen:         "127.0.0.1:8080",
+			Title:          "IT Trend Tech Radar",
+			DefaultTheme:   "default",
+			RecentDays:     30,
+			TrustedProxies: []string{"127.0.0.1", "::1"},
 		},
 		DemoMode: false,
 		Redmine: RedmineConfig{
@@ -89,6 +99,7 @@ func DefaultConfig() *Config {
 			TimeoutSeconds:        15,
 			CacheTTLSeconds:       300,
 			AllowCreate:           true,
+			AllowVote:             true,
 			CreateDefaultStatusID: 1,
 			CreateRateLimitPerMin: 10,
 		},
@@ -165,6 +176,12 @@ func applyDefaults(cfg *Config) {
 	}
 	if cfg.Server.DefaultTheme == "" {
 		cfg.Server.DefaultTheme = "default"
+	}
+	if cfg.Server.RecentDays <= 0 {
+		cfg.Server.RecentDays = 30
+	}
+	if len(cfg.Server.TrustedProxies) == 0 {
+		cfg.Server.TrustedProxies = []string{"127.0.0.1", "::1"}
 	}
 	if cfg.Redmine.TextFormatting == "" {
 		cfg.Redmine.TextFormatting = "auto"

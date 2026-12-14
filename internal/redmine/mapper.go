@@ -2,6 +2,7 @@ package redmine
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,7 +14,16 @@ func mapIssueToItem(cfg *config.Config, iss redmineIssue) model.TechItem {
 	quadrantID := resolveQuadrantID(cfg, iss)
 	ringID := resolveRingID(cfg, iss)
 	invStatus := resolveInvestigationStatus(cfg, iss.Status.ID)
+	created, _ := time.Parse(time.RFC3339, iss.CreatedOn)
 	updated, _ := time.Parse(time.RFC3339, iss.UpdatedOn)
+
+	recentCutoff := time.Now().Add(-time.Duration(cfg.Server.RecentDays) * 24 * time.Hour)
+	isNew := !created.IsZero() && created.After(recentCutoff)
+	isRecentlyUpdated := !isNew && !updated.IsZero() && updated.After(recentCutoff)
+
+	movement := resolveMovement(cfg, iss, isNew)
+	tags := extractTags(cfg, iss)
+	votes := extractVotes(cfg, iss)
 
 	return model.TechItem{
 		ID:                  iss.ID,
@@ -23,7 +33,13 @@ func mapIssueToItem(cfg *config.Config, iss redmineIssue) model.TechItem {
 		RingID:              ringID,
 		InvestigationStatus: invStatus,
 		RedmineStatusName:   iss.Status.Name,
+		Tags:                tags,
+		Movement:            movement,
+		Votes:               votes,
+		CreatedOn:           created,
 		UpdatedOn:           updated,
+		IsNew:               isNew,
+		IsRecentlyUpdated:   isRecentlyUpdated,
 		RedmineURL:          fmt.Sprintf("%s/issues/%d", cfg.Redmine.BaseURL, iss.ID),
 	}
 }
@@ -120,6 +136,73 @@ func customFieldString(fields []redmineCustomField, id int) string {
 		}
 	}
 	return ""
+}
+
+func resolveMovement(cfg *config.Config, iss redmineIssue, isNew bool) model.Movement {
+	if cfg.Mapping.MovementFieldID > 0 {
+		raw := strings.ToLower(strings.TrimSpace(customFieldString(iss.CustomFields, cfg.Mapping.MovementFieldID)))
+		switch raw {
+		case "new", "新規":
+			return model.MovementNew
+		case "up", "昇格", "moved_in", "in":
+			return model.MovementUp
+		case "down", "降格", "moved_out", "out":
+			return model.MovementDown
+		case "none", "なし", "":
+			return model.MovementNone
+		}
+	}
+	if isNew {
+		return model.MovementNew
+	}
+	return model.MovementNone
+}
+
+func extractTags(cfg *config.Config, iss redmineIssue) []string {
+	if cfg.Mapping.TagsFieldID <= 0 {
+		return nil
+	}
+	for _, f := range iss.CustomFields {
+		if f.ID != cfg.Mapping.TagsFieldID || f.Value == nil {
+			continue
+		}
+		var out []string
+		switch v := f.Value.(type) {
+		case string:
+			for _, part := range strings.FieldsFunc(v, func(r rune) bool {
+				return r == ',' || r == '、' || r == ';'
+			}) {
+				if t := strings.TrimSpace(strings.TrimPrefix(part, "#")); t != "" {
+					out = append(out, t)
+				}
+			}
+		case []interface{}:
+			for _, elem := range v {
+				if s, ok := elem.(string); ok {
+					if t := strings.TrimSpace(strings.TrimPrefix(s, "#")); t != "" {
+						out = append(out, t)
+					}
+				}
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func extractVotes(cfg *config.Config, iss redmineIssue) int {
+	if cfg.Mapping.VotesFieldID <= 0 {
+		return 0
+	}
+	raw := strings.TrimSpace(customFieldString(iss.CustomFields, cfg.Mapping.VotesFieldID))
+	if raw == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }
 
 func containsInt(slice []int, target int) bool {

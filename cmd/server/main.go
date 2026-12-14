@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -20,6 +21,7 @@ func main() {
 	configPath := flag.String("config", "", "Path to YAML configuration file")
 	demoMode := flag.Bool("demo", false, "Run with built-in sample data without connecting to Redmine")
 	listenAddr := flag.String("listen", "", "Override server listen address (e.g. 127.0.0.1:8080)")
+	checkConfig := flag.Bool("check-config", false, "Validate configuration and test Redmine connectivity, then exit")
 	flag.Parse()
 
 	if *demoMode {
@@ -32,6 +34,11 @@ func main() {
 	}
 	if *listenAddr != "" {
 		cfg.Server.Listen = *listenAddr
+	}
+
+	if *checkConfig {
+		runCheckConfig(cfg)
+		return
 	}
 
 	var provider redmine.Provider
@@ -73,4 +80,33 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = httpServer.Shutdown(ctx)
+}
+
+func runCheckConfig(cfg *config.Config) {
+	fmt.Println("=== Redmine Tech Radar 設定診断 (--check-config) ===")
+	if cfg.DemoMode {
+		for _, r := range redmine.ValidateDemoDiagnostics(cfg) {
+			fmt.Printf("[OK] %s: %s\n", r.Name, r.Detail)
+		}
+		fmt.Println("診断完了: 問題ありません。")
+		return
+	}
+
+	client := redmine.NewClient(cfg)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.Redmine.TimeoutSeconds)*time.Second)
+	defer cancel()
+
+	results, allOK := client.RunDiagnostics(ctx)
+	for _, r := range results {
+		mark := "OK"
+		if !r.OK {
+			mark = "NG"
+		}
+		fmt.Printf("[%s] %s: %s\n", mark, r.Name, r.Detail)
+	}
+	if !allOK {
+		fmt.Println("診断完了: 一部設定に問題があります。config.yaml を確認してください。")
+		os.Exit(1)
+	}
+	fmt.Println("診断完了: すべてのチェックに合格しました。")
 }

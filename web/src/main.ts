@@ -1,11 +1,14 @@
 import './style.css';
-import { createItem, fetchItemDetail, fetchRadar, refreshRadarCache } from './api';
+import { createItem, fetchItemDetail, fetchRadar, refreshRadarCache, voteItem } from './api';
 import { escapeHtml, renderSafeMarkup } from './markdown';
 import { renderRadarSvg } from './radarSvg';
 import { RADAR_THEMES, resolveRadarTheme } from './themes';
-import type { InvestigationStatus, RadarPayload, TechItem, TechItemDetail } from './types';
+import type { InvestigationStatus, Movement, RadarPayload, TechItem, TechItemDetail } from './types';
 
 const THEME_STORAGE_KEY = 'redmine-tech-radar-theme';
+const VOTED_STORAGE_KEY = 'redmine-tech-radar-voted-ids';
+
+type SortOrder = 'updated' | 'votes' | 'name';
 
 interface AppState {
   data: RadarPayload | null;
@@ -15,27 +18,84 @@ interface AppState {
   statusFilter: InvestigationStatus | 'all';
   quadrantFilter: string;
   ringFilter: string;
+  tagFilter: string;
+  sortOrder: SortOrder;
   themeId: string;
   selectedId: number | null;
   selectedDetail: TechItemDetail | null;
   detailLoading: boolean;
+  votingId: number | null;
+  votedIds: Set<number>;
   createModalOpen: boolean;
   createError: string | null;
   creating: boolean;
 }
 
+function loadVotedIds(): Set<number> {
+  try {
+    const raw = localStorage.getItem(VOTED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      return new Set(arr.filter((v): v is number => typeof v === 'number'));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return new Set();
+}
+
+function saveVotedIds(ids: Set<number>): void {
+  try {
+    localStorage.setItem(VOTED_STORAGE_KEY, JSON.stringify([...ids]));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function parseInitialURLParams(): {
+  query: string;
+  status: InvestigationStatus | 'all';
+  quadrant: string;
+  ring: string;
+  tag: string;
+  itemId: number | null;
+} {
+  const params = new URLSearchParams(window.location.search);
+  const rawStatus = params.get('status') ?? 'all';
+  const status: InvestigationStatus | 'all' =
+    rawStatus === 'investigated' || rawStatus === 'investigating' || rawStatus === 'uninvestigated'
+      ? rawStatus
+      : 'all';
+  const rawItem = Number(params.get('item'));
+  return {
+    query: params.get('q') ?? '',
+    status,
+    quadrant: params.get('quadrant') ?? 'all',
+    ring: params.get('ring') ?? 'all',
+    tag: params.get('tag') ?? 'all',
+    itemId: Number.isInteger(rawItem) && rawItem > 0 ? rawItem : null,
+  };
+}
+
+const initialParams = parseInitialURLParams();
+
 const state: AppState = {
   data: null,
   loading: true,
   error: null,
-  query: '',
-  statusFilter: 'all',
-  quadrantFilter: 'all',
-  ringFilter: 'all',
+  query: initialParams.query,
+  statusFilter: initialParams.status,
+  quadrantFilter: initialParams.quadrant,
+  ringFilter: initialParams.ring,
+  tagFilter: initialParams.tag,
+  sortOrder: 'updated',
   themeId: localStorage.getItem(THEME_STORAGE_KEY) || '',
   selectedId: null,
   selectedDetail: null,
   detailLoading: false,
+  votingId: null,
+  votedIds: loadVotedIds(),
   createModalOpen: false,
   createError: null,
   creating: false,
@@ -43,8 +103,33 @@ const state: AppState = {
 
 const appRoot = document.getElementById('app')!;
 
+function syncUrlParams(): void {
+  const params = new URLSearchParams();
+  if (state.query.trim()) params.set('q', state.query.trim());
+  if (state.statusFilter !== 'all') params.set('status', state.statusFilter);
+  if (state.quadrantFilter !== 'all') params.set('quadrant', state.quadrantFilter);
+  if (state.ringFilter !== 'all') params.set('ring', state.ringFilter);
+  if (state.tagFilter !== 'all') params.set('tag', state.tagFilter);
+  if (state.selectedId !== null) params.set('item', String(state.selectedId));
+
+  const qs = params.toString();
+  const nextUrl = `${window.location.pathname}${qs ? '?' + qs : ''}`;
+  window.history.replaceState(null, '', nextUrl);
+}
+
 function normalizeText(s: string): string {
   return s.toLowerCase().replace(/[\s\-_./()（）]+/g, '');
+}
+
+function getAllTags(): string[] {
+  if (!state.data) return [];
+  const set = new Set<string>();
+  for (const item of state.data.items) {
+    for (const t of item.tags ?? []) {
+      set.add(t);
+    }
+  }
+  return [...set].sort((a, b) => a.localeCompare(b));
 }
 
 function getFilteredItems(): TechItem[] {
@@ -52,7 +137,7 @@ function getFilteredItems(): TechItem[] {
   const q = state.query.trim().toLowerCase();
   const qNorm = normalizeText(q);
 
-  return state.data.items.filter((item) => {
+  const list = state.data.items.filter((item) => {
     if (state.statusFilter !== 'all' && item.investigationStatus !== state.statusFilter) {
       return false;
     }
@@ -60,6 +145,9 @@ function getFilteredItems(): TechItem[] {
       return false;
     }
     if (state.ringFilter !== 'all' && item.ringId !== state.ringFilter) {
+      return false;
+    }
+    if (state.tagFilter !== 'all' && !(item.tags ?? []).includes(state.tagFilter)) {
       return false;
     }
     if (q) {
@@ -71,6 +159,15 @@ function getFilteredItems(): TechItem[] {
     }
     return true;
   });
+
+  if (state.sortOrder === 'votes') {
+    list.sort((a, b) => b.votes - a.votes || b.updatedOn.localeCompare(a.updatedOn));
+  } else if (state.sortOrder === 'name') {
+    list.sort((a, b) => a.name.localeCompare(b.name));
+  } else {
+    list.sort((a, b) => b.updatedOn.localeCompare(a.updatedOn));
+  }
+  return list;
 }
 
 function findPotentialDuplicates(inputName: string): TechItem[] {
@@ -109,12 +206,28 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit' });
 }
 
+function movementBadgeHtml(m: Movement, isNew: boolean, isRecentlyUpdated: boolean): string {
+  const parts: string[] = [];
+  if (isNew || m === 'new') {
+    parts.push('<span class="badge-new">NEW</span>');
+  } else if (isRecentlyUpdated) {
+    parts.push('<span class="badge-updated">UPDATED</span>');
+  }
+  if (m === 'up') {
+    parts.push('<span class="badge-up" title="リング昇格">▲昇格</span>');
+  } else if (m === 'down') {
+    parts.push('<span class="badge-down" title="リング降格">▼降格</span>');
+  }
+  return parts.join(' ');
+}
+
 function buildShell(): void {
   appRoot.innerHTML = `
     <header class="app-header">
       <div class="header-left">
         <h1 class="app-title" id="app-title">Redmine Tech Radar</h1>
         <span class="demo-badge" id="demo-badge" style="display:none">DEMO MODE</span>
+        <span class="user-pill" id="current-user-pill" style="display:none"></span>
       </div>
       <div class="header-actions">
         <button class="btn" id="btn-refresh" type="button">最新に更新</button>
@@ -122,6 +235,7 @@ function buildShell(): void {
       </div>
     </header>
 
+    <section class="summary-bar" id="summary-bar" style="display:none"></section>
     <div id="global-error" style="max-width:1440px;margin:12px auto 0;padding:0 24px;display:none"></div>
 
     <main class="layout">
@@ -130,13 +244,21 @@ function buildShell(): void {
           id="search-input"
           class="search-input"
           type="search"
-          placeholder="技術名・キーワードで調査済みか確認..."
+          placeholder="技術名・タグ・キーワードで調査済みか確認..."
           autocomplete="off"
         />
         <div class="status-chips" id="status-chips"></div>
         <div class="filter-row">
           <select id="quadrant-filter" class="select-input" aria-label="象限フィルタ"></select>
           <select id="ring-filter" class="select-input" aria-label="リングフィルタ"></select>
+        </div>
+        <div class="filter-row">
+          <select id="tag-filter" class="select-input" aria-label="タグフィルタ"></select>
+          <select id="sort-select" class="select-input" aria-label="並び替え">
+            <option value="updated">更新日順</option>
+            <option value="votes">気になる票数順</option>
+            <option value="name">名前順</option>
+          </select>
         </div>
         <div class="list-meta">
           <span id="result-count">読み込み中...</span>
@@ -151,6 +273,7 @@ function buildShell(): void {
             <span class="legend-item"><span class="legend-dot circle" id="legend-dot-investigated"></span>調査済み</span>
             <span class="legend-item"><span class="legend-dot diamond" id="legend-dot-investigating"></span>調査中</span>
             <span class="legend-item"><span class="legend-dot hollow" id="legend-dot-uninvestigated"></span>未調査</span>
+            <span class="muted" style="font-size:0.76rem">（<span style="color:#059669;font-weight:700">▲</span>昇格 / <span style="color:#dc2626;font-weight:700">▼</span>降格 / <span style="color:#2563eb;font-weight:700">●</span>新着）</span>
           </div>
           <label class="theme-picker">
             <span>色味:</span>
@@ -170,11 +293,14 @@ function buildShell(): void {
             <h2 id="drawer-title" style="margin:0;font-size:1.15rem"></h2>
             <div id="drawer-subtitle" class="muted" style="font-size:0.8rem;margin-top:2px"></div>
           </div>
-          <button class="btn" id="btn-close-drawer" type="button">閉じる</button>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button class="btn" id="btn-copy-link" type="button" title="この技術の共有URLをコピー">URLコピー</button>
+            <button class="btn" id="btn-close-drawer" type="button">閉じる</button>
+          </div>
         </div>
         <div class="drawer-body" id="drawer-body"></div>
         <div class="drawer-footer">
-          <span class="muted" style="font-size:0.78rem">評価・調査結果の編集はRedmine上で行ってください</span>
+          <div id="drawer-vote-slot"></div>
           <a id="drawer-redmine-link" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer">Redmineで開く</a>
         </div>
       </div>
@@ -223,20 +349,37 @@ function buildShell(): void {
 
 function bindEvents(): void {
   const searchInput = document.getElementById('search-input') as HTMLInputElement;
+  searchInput.value = state.query;
   searchInput.addEventListener('input', () => {
     state.query = searchInput.value;
+    syncUrlParams();
     renderContent();
   });
 
   const qSelect = document.getElementById('quadrant-filter') as HTMLSelectElement;
   qSelect.addEventListener('change', () => {
     state.quadrantFilter = qSelect.value;
+    syncUrlParams();
     renderContent();
   });
 
   const rSelect = document.getElementById('ring-filter') as HTMLSelectElement;
   rSelect.addEventListener('change', () => {
     state.ringFilter = rSelect.value;
+    syncUrlParams();
+    renderContent();
+  });
+
+  const tagSelect = document.getElementById('tag-filter') as HTMLSelectElement;
+  tagSelect.addEventListener('change', () => {
+    state.tagFilter = tagSelect.value;
+    syncUrlParams();
+    renderContent();
+  });
+
+  const sortSelect = document.getElementById('sort-select') as HTMLSelectElement;
+  sortSelect.addEventListener('change', () => {
+    state.sortOrder = sortSelect.value as SortOrder;
     renderContent();
   });
 
@@ -259,6 +402,22 @@ function bindEvents(): void {
 
   document.getElementById('btn-open-create')!.addEventListener('click', () => {
     openCreateModal(state.query.trim());
+  });
+
+  document.getElementById('btn-copy-link')!.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-copy-link')!;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      btn.textContent = 'コピー済み!';
+      setTimeout(() => {
+        btn.textContent = 'URLコピー';
+      }, 1500);
+    } catch {
+      btn.textContent = 'コピー失敗';
+      setTimeout(() => {
+        btn.textContent = 'URLコピー';
+      }, 1500);
+    }
   });
 
   document.getElementById('btn-close-drawer')!.addEventListener('click', closeDrawer);
@@ -327,6 +486,12 @@ function openCreateModal(prefillName = ''): void {
   if (prefillName) {
     nameInput.value = prefillName;
   }
+
+  const reqInput = document.getElementById('input-requester') as HTMLInputElement;
+  if (!reqInput.value && state.data?.currentUser) {
+    reqInput.value = state.data.currentUser;
+  }
+
   updateDuplicateHint(nameInput.value);
   updateCreateModalUI();
   setTimeout(() => nameInput.focus(), 30);
@@ -390,10 +555,35 @@ function updateDuplicateHint(inputVal: string): void {
   });
 }
 
+async function handleVote(item: TechItem): Promise<void> {
+  if (!state.data?.allowVote || state.votingId !== null || state.votedIds.has(item.id)) return;
+  state.votingId = item.id;
+  renderDrawer();
+  try {
+    const res = await voteItem(item.id);
+    state.votedIds.add(item.id);
+    saveVotedIds(state.votedIds);
+    // Update local state immediately
+    const target = state.data.items.find((i) => i.id === item.id);
+    if (target) target.votes = res.votes;
+    if (state.selectedDetail && state.selectedDetail.id === item.id) {
+      state.selectedDetail.votes = res.votes;
+    }
+    renderContent();
+  } catch (e) {
+    state.error = e instanceof Error ? e.message : '投票に失敗しました';
+    renderContent();
+  } finally {
+    state.votingId = null;
+    renderDrawer();
+  }
+}
+
 async function selectItem(item: TechItem): Promise<void> {
   state.selectedId = item.id;
   state.selectedDetail = null;
   state.detailLoading = true;
+  syncUrlParams();
   renderContent();
   renderDrawer();
 
@@ -414,6 +604,7 @@ async function selectItem(item: TechItem): Promise<void> {
 function closeDrawer(): void {
   state.selectedId = null;
   state.selectedDetail = null;
+  syncUrlParams();
   renderContent();
   renderDrawer();
 }
@@ -435,6 +626,20 @@ function renderDrawer(): void {
   const link = document.getElementById('drawer-redmine-link') as HTMLAnchorElement;
   link.href = item.redmineUrl;
 
+  const voteSlot = document.getElementById('drawer-vote-slot')!;
+  if (state.data?.allowVote) {
+    const voted = state.votedIds.has(item.id);
+    const busy = state.votingId === item.id;
+    voteSlot.innerHTML = `
+      <button type="button" class="vote-btn${voted ? ' is-voted' : ''}" id="btn-drawer-vote" ${voted || busy ? 'disabled' : ''}>
+        ${voted ? '✓ 気になる済み' : '+1 気になる'} (${item.votes})
+      </button>
+    `;
+    document.getElementById('btn-drawer-vote')?.addEventListener('click', () => void handleVote(item));
+  } else {
+    voteSlot.innerHTML = '<span class="muted" style="font-size:0.78rem">評価・編集はRedmine上で行ってください</span>';
+  }
+
   const body = document.getElementById('drawer-body')!;
   if (state.detailLoading) {
     body.innerHTML = '<p class="muted">調査結果を読み込み中...</p>';
@@ -443,6 +648,10 @@ function renderDrawer(): void {
 
   const detail = state.selectedDetail;
   const format = state.data?.textFormatting ?? 'auto';
+  const tagsHtml = (item.tags ?? [])
+    .map((t) => `<button type="button" class="tag-pill" data-drawer-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`)
+    .join('');
+
   const journalsHtml =
     detail && detail.journals.length > 0
       ? `
@@ -468,11 +677,20 @@ function renderDrawer(): void {
       <span class="status-badge status-${item.investigationStatus}">${escapeHtml(statusLabel(item.investigationStatus))} (${escapeHtml(item.redmineStatusName)})</span>
       <span class="ring-pill">${escapeHtml(ringName(item.ringId))}</span>
       <span class="ring-pill">${escapeHtml(quadrantName(item.quadrantId))}</span>
+      ${movementBadgeHtml(item.movement, item.isNew, item.isRecentlyUpdated)}
       ${detail?.assignedTo ? `<span class="ring-pill">担当: ${escapeHtml(detail.assignedTo)}</span>` : ''}
+      ${tagsHtml}
     </div>
     <div class="md-content">${renderSafeMarkup(detail?.description ?? item.summary, format)}</div>
     ${journalsHtml}
   `;
+
+  body.querySelectorAll<HTMLButtonElement>('[data-drawer-tag]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.tagFilter = btn.dataset.drawerTag ?? 'all';
+      closeDrawer();
+    });
+  });
 }
 
 function showTooltip(item: TechItem | null, event?: MouseEvent): void {
@@ -481,13 +699,51 @@ function showTooltip(item: TechItem | null, event?: MouseEvent): void {
     tip.classList.remove('is-visible');
     return;
   }
+  const moveStr =
+    item.movement === 'up' ? ' ・ ▲昇格' : item.movement === 'down' ? ' ・ ▼降格' : item.isNew ? ' ・ NEW' : '';
+  const voteStr = item.votes > 0 ? ` ・ 気になる ${item.votes}` : '';
   tip.innerHTML = `
     <div class="tooltip-title">${escapeHtml(item.name)}</div>
-    <div class="tooltip-sub">${escapeHtml(ringName(item.ringId))} ・ ${escapeHtml(statusLabel(item.investigationStatus))}</div>
+    <div class="tooltip-sub">${escapeHtml(ringName(item.ringId))} ・ ${escapeHtml(statusLabel(item.investigationStatus))}${moveStr}${voteStr}</div>
   `;
   tip.style.left = `${event.clientX + 14}px`;
   tip.style.top = `${event.clientY + 14}px`;
   tip.classList.add('is-visible');
+}
+
+function renderSummaryBar(): void {
+  const el = document.getElementById('summary-bar')!;
+  if (!state.data || state.data.items.length === 0) {
+    el.style.display = 'none';
+    return;
+  }
+  const total = state.data.items.length;
+  const done = state.data.items.filter((i) => i.investigationStatus === 'investigated').length;
+  const wip = state.data.items.filter((i) => i.investigationStatus === 'investigating').length;
+  const todo = total - done - wip;
+  const recent = state.data.items.filter((i) => i.isNew || i.isRecentlyUpdated).length;
+  const donePct = Math.round((done / total) * 100);
+  const wipPct = Math.round((wip / total) * 100);
+
+  el.style.display = 'block';
+  el.innerHTML = `
+    <div class="summary-inner">
+      <div class="summary-stats">
+        <strong>登録技術: ${total}件</strong>
+        <span>${escapeHtml(statusLabel('investigated'))}: <strong>${done}</strong></span>
+        <span>${escapeHtml(statusLabel('investigating'))}: <strong>${wip}</strong></span>
+        <span>${escapeHtml(statusLabel('uninvestigated'))}: <strong>${todo}</strong></span>
+        <span class="muted">直近${state.data.recentDays}日の新着・更新: <strong>${recent}件</strong></span>
+      </div>
+      <div class="progress-wrap">
+        <span class="muted">調査済み率 <strong>${donePct}%</strong></span>
+        <div class="progress-track" aria-label="調査進捗">
+          <div class="progress-seg-done" style="width:${donePct}%"></div>
+          <div class="progress-seg-wip" style="width:${wipPct}%"></div>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 function renderFilters(): void {
@@ -520,6 +776,7 @@ function renderFilters(): void {
   chipsEl.querySelectorAll<HTMLButtonElement>('[data-status]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.statusFilter = btn.dataset.status as InvestigationStatus | 'all';
+      syncUrlParams();
       renderContent();
     });
   });
@@ -536,6 +793,14 @@ function renderFilters(): void {
     `<option value="all">すべてのリング</option>` +
     state.data.rings
       .map((r) => `<option value="${escapeHtml(r.id)}"${state.ringFilter === r.id ? ' selected' : ''}>${escapeHtml(r.name)}</option>`)
+      .join('');
+
+  const allTags = getAllTags();
+  const tagSelect = document.getElementById('tag-filter') as HTMLSelectElement;
+  tagSelect.innerHTML =
+    `<option value="all">すべてのタグ (${allTags.length})</option>` +
+    allTags
+      .map((t) => `<option value="${escapeHtml(t)}"${state.tagFilter === t ? ' selected' : ''}>#${escapeHtml(t)}</option>`)
       .join('');
 }
 
@@ -555,6 +820,15 @@ function renderContent(): void {
   document.getElementById('demo-badge')!.style.display = state.data.demoMode ? 'inline-block' : 'none';
   document.getElementById('btn-open-create')!.style.display = state.data.allowCreate ? 'inline-flex' : 'none';
 
+  const userPill = document.getElementById('current-user-pill')!;
+  if (state.data.currentUser) {
+    userPill.textContent = `ユーザー: ${state.data.currentUser}`;
+    userPill.style.display = 'inline-block';
+  } else {
+    userPill.style.display = 'none';
+  }
+
+  renderSummaryBar();
   renderFilters();
 
   const filtered = getFilteredItems();
@@ -583,25 +857,46 @@ function renderContent(): void {
     listEl.innerHTML = filtered
       .map(
         (item) => `
-        <button type="button" class="item-row${state.selectedId === item.id ? ' is-selected' : ''}" data-item-id="${item.id}">
+        <div class="item-row${state.selectedId === item.id ? ' is-selected' : ''}" data-item-id="${item.id}" role="button" tabindex="0">
           <div class="item-row-top">
-            <span class="item-name">${escapeHtml(item.name)}</span>
+            <span class="item-name">${escapeHtml(item.name)} ${movementBadgeHtml(item.movement, item.isNew, item.isRecentlyUpdated)}</span>
             <span class="status-badge status-${item.investigationStatus}">${escapeHtml(statusLabel(item.investigationStatus))}</span>
           </div>
           <p class="item-summary">${escapeHtml(item.summary || '概要なし')}</p>
-          <div class="item-tags">
+          <div class="item-tags" style="flex-wrap:wrap;align-items:center">
             <span class="ring-pill">${escapeHtml(ringName(item.ringId))}</span>
             <span>${escapeHtml(quadrantName(item.quadrantId))}</span>
+            ${item.votes > 0 ? `<span class="ring-pill">+${item.votes}</span>` : ''}
+            ${(item.tags ?? [])
+              .slice(0, 3)
+              .map((t) => `<button type="button" class="tag-pill" data-list-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`)
+              .join('')}
           </div>
-        </button>`
+        </div>`
       )
       .join('');
 
-    listEl.querySelectorAll<HTMLButtonElement>('[data-item-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = Number(btn.dataset.itemId);
+    listEl.querySelectorAll<HTMLElement>('[data-item-id]').forEach((row) => {
+      const open = () => {
+        const id = Number(row.dataset.itemId);
         const item = state.data?.items.find((i) => i.id === id);
         if (item) void selectItem(item);
+      };
+      row.addEventListener('click', open);
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          open();
+        }
+      });
+    });
+
+    listEl.querySelectorAll<HTMLButtonElement>('[data-list-tag]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.tagFilter = btn.dataset.listTag ?? 'all';
+        syncUrlParams();
+        renderContent();
       });
     });
   }
@@ -646,18 +941,25 @@ function renderContent(): void {
   });
 }
 
-async function loadRadarData(): Promise<void> {
+async function loadRadarData(openInitialItem = false): Promise<void> {
   state.loading = true;
   state.error = null;
   try {
     state.data = await fetchRadar();
+    renderContent();
+    if (openInitialItem && initialParams.itemId !== null) {
+      const found = state.data.items.find((i) => i.id === initialParams.itemId);
+      if (found) {
+        await selectItem(found);
+      }
+    }
   } catch (e) {
     state.error = e instanceof Error ? e.message : 'データの読み込みに失敗しました';
+    renderContent();
   } finally {
     state.loading = false;
-    renderContent();
   }
 }
 
 buildShell();
-void loadRadarData();
+void loadRadarData(true);

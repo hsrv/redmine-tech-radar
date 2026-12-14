@@ -67,4 +67,55 @@ func TestRadarAndCreateFlow(t *testing.T) {
 	if len(payload.Items) != initialCount+1 {
 		t.Fatalf("expected %d items, got %d", initialCount+1, len(payload.Items))
 	}
+
+	// 5. POST /api/items/101/vote increments vote count
+	req = httptest.NewRequest(http.MethodPost, "/api/items/101/vote", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on vote, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var voteResp model.VoteResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &voteResp); err != nil {
+		t.Fatalf("decode vote resp: %v", err)
+	}
+	if voteResp.Votes != 6 {
+		t.Fatalf("expected 6 votes (5+1), got %d", voteResp.Votes)
+	}
+}
+
+func TestTrustedUserHeaderSecurity(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.DemoMode = true
+	cfg.Server.TrustedUserHeader = "X-Remote-User"
+	cfg.Server.TrustedProxies = []string{"127.0.0.1"}
+
+	srv := New(cfg, redmine.NewDemoProvider(cfg), nil)
+	handler := srv.Handler()
+
+	// From trusted proxy (127.0.0.1) -> DOMAIN\yamada becomes yamada
+	req := httptest.NewRequest(http.MethodGet, "/api/radar", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	req.Header.Set("X-Remote-User", `CORP\yamada`)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	var p1 model.RadarPayload
+	_ = json.Unmarshal(rec.Body.Bytes(), &p1)
+	if p1.CurrentUser != "yamada" {
+		t.Fatalf("expected trusted user 'yamada', got %q", p1.CurrentUser)
+	}
+
+	// From untrusted IP -> header must be ignored
+	req2 := httptest.NewRequest(http.MethodGet, "/api/radar", nil)
+	req2.RemoteAddr = "192.168.1.99:54321"
+	req2.Header.Set("X-Remote-User", "spoofed_admin")
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, req2)
+
+	var p2 model.RadarPayload
+	_ = json.Unmarshal(rec2.Body.Bytes(), &p2)
+	if p2.CurrentUser != "" {
+		t.Fatalf("expected empty user from untrusted IP, got %q", p2.CurrentUser)
+	}
 }

@@ -39,6 +39,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/radar", s.handleGetRadar)
 	s.mux.HandleFunc("GET /api/items/{id}", s.handleGetItemDetail)
 	s.mux.HandleFunc("POST /api/items", s.handleCreateItem)
+	s.mux.HandleFunc("POST /api/items/{id}/vote", s.handleVoteItem)
 	s.mux.HandleFunc("POST /api/refresh", s.handleRefresh)
 
 	if s.staticFS != nil {

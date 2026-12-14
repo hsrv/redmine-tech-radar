@@ -21,7 +21,10 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetRadar(w http.ResponseWriter, r *http.Request) {
+	currentUser := s.extractTrustedUser(r)
+
 	if cached, ok := s.radarCache.Get(); ok {
+		cached.CurrentUser = currentUser
 		writeJSON(w, http.StatusOK, cached)
 		return
 	}
@@ -34,6 +37,7 @@ func (s *Server) handleGetRadar(w http.ResponseWriter, r *http.Request) {
 
 	payload := s.buildRadarPayload(items)
 	s.radarCache.Set(payload)
+	payload.CurrentUser = currentUser
 	writeJSON(w, http.StatusOK, payload)
 }
 
@@ -75,6 +79,12 @@ func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if strings.TrimSpace(req.Requester) == "" {
+		if trustedUser := s.extractTrustedUser(r); trustedUser != "" {
+			req.Requester = trustedUser
+		}
+	}
+
 	if err := validateCreateRequest(req, s.cfg); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -88,6 +98,36 @@ func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 
 	s.radarCache.Invalidate()
 	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleVoteItem(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.Redmine.AllowVote {
+		writeError(w, http.StatusForbidden, "このサーバーでは投票機能は無効化されています")
+		return
+	}
+
+	clientKey := extractClientIP(r)
+	if !s.createLimiter.Allow("vote:" + clientKey) {
+		writeError(w, http.StatusTooManyRequests, "リクエスト回数が上限に達しました。しばらく待ってから再試行してください")
+		return
+	}
+
+	idStr := r.PathValue("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "不正なチケットIDです")
+		return
+	}
+
+	voter := s.extractTrustedUser(r)
+	votes, err := s.provider.VoteItem(r.Context(), id, voter)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "投票の記録に失敗しました")
+		return
+	}
+
+	s.radarCache.Invalidate()
+	writeJSON(w, http.StatusOK, model.VoteResponse{ID: id, Votes: votes})
 }
 
 func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
@@ -118,6 +158,8 @@ func (s *Server) buildRadarPayload(items []model.TechItem) model.RadarPayload {
 		Title:          s.cfg.Server.Title,
 		DemoMode:       s.cfg.DemoMode,
 		AllowCreate:    s.cfg.Redmine.AllowCreate,
+		AllowVote:      s.cfg.Redmine.AllowVote,
+		RecentDays:     s.cfg.Server.RecentDays,
 		TextFormatting: s.cfg.Redmine.TextFormatting,
 		DefaultTheme:   s.cfg.Server.DefaultTheme,
 		CustomColors:   s.cfg.Server.RadarColors,
@@ -162,6 +204,38 @@ func extractClientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// extractTrustedUser reads the configured IIS/proxy auth header ONLY when RemoteAddr is in trusted_proxies.
+func (s *Server) extractTrustedUser(r *http.Request) string {
+	headerName := strings.TrimSpace(s.cfg.Server.TrustedUserHeader)
+	if headerName == "" {
+		return ""
+	}
+	remoteIP := extractClientIP(r)
+	trusted := false
+	for _, p := range s.cfg.Server.TrustedProxies {
+		if strings.TrimSpace(p) == remoteIP {
+			trusted = true
+			break
+		}
+	}
+	if !trusted {
+		return ""
+	}
+	raw := strings.TrimSpace(r.Header.Get(headerName))
+	if raw == "" {
+		return ""
+	}
+	// Strip Windows DOMAIN\ prefix if present (e.g. "CORP\yamada" -> "yamada").
+	if idx := strings.LastIndex(raw, `\`); idx >= 0 && idx+1 < len(raw) {
+		raw = raw[idx+1:]
+	}
+	runes := []rune(raw)
+	if len(runes) > 60 {
+		raw = string(runes[:60])
+	}
+	return raw
 }
 
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {

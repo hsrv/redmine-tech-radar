@@ -1,5 +1,6 @@
 export type InvestigationStatus = 'uninvestigated' | 'investigating' | 'investigated';
 export type TextFormatting = 'auto' | 'markdown' | 'textile';
+export type Movement = 'none' | 'new' | 'up' | 'down';
 
 export interface RadarColors {
   ringBackgrounds?: string[];
@@ -40,7 +41,12 @@ export interface TechItem {
   investigationStatus: InvestigationStatus;
   redmineStatusName: string;
   tags?: string[];
+  movement: Movement;
+  votes: number;
+  createdOn: string;
   updatedOn: string;
+  isNew: boolean;
+  isRecentlyUpdated: boolean;
   redmineUrl: string;
 }
 
@@ -62,6 +68,9 @@ export interface RadarPayload {
   title: string;
   demoMode: boolean;
   allowCreate: boolean;
+  allowVote: boolean;
+  currentUser?: string;
+  recentDays: number;
   textFormatting: TextFormatting;
   defaultTheme: string;
   customColors?: RadarColors;
@@ -70,6 +79,11 @@ export interface RadarPayload {
   rings: RingMeta[];
   statuses: StatusMeta[];
   items: TechItem[];
+}
+
+export interface VoteResponse {
+  id: number;
+  votes: number;
 }
 
 export interface CreateItemInput {

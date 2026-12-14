@@ -1,4 +1,4 @@
-import type { CreateItemInput, RadarPayload, TechItem, TechItemDetail } from './types';
+import type { CreateItemInput, RadarPayload, TechItem, TechItemDetail, VoteResponse } from './types';
 
 async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -34,6 +34,12 @@ export function createItem(input: CreateItemInput): Promise<TechItem> {
 
 export function refreshRadarCache(): Promise<{ status: string }> {
   return requestJSON<{ status: string }>('./api/refresh', {
+    method: 'POST',
+  });
+}
+
+export function voteItem(id: number): Promise<VoteResponse> {
+  return requestJSON<VoteResponse>(`./api/items/${id}/vote`, {
     method: 'POST',
   });
 }

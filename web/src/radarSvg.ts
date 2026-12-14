@@ -232,6 +232,38 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
         );
       }
 
+      // Movement indicator badge (Thoughtworks-style: up ▲ / down ▼ / new dot)
+      if (item.movement === 'up') {
+        g.appendChild(
+          el('polygon', {
+            points: '8,-14 13,-7 3,-7',
+            fill: '#059669',
+            stroke: '#ffffff',
+            'stroke-width': 1,
+          })
+        );
+      } else if (item.movement === 'down') {
+        g.appendChild(
+          el('polygon', {
+            points: '8,-6 13,-13 3,-13',
+            fill: '#dc2626',
+            stroke: '#ffffff',
+            'stroke-width': 1,
+          })
+        );
+      } else if (item.movement === 'new' || item.isNew) {
+        g.appendChild(
+          el('circle', {
+            cx: 8,
+            cy: -9,
+            r: 4,
+            fill: '#2563eb',
+            stroke: '#ffffff',
+            'stroke-width': 1.2,
+          })
+        );
+      }
+
       // Short label beside matched blips when total count is reasonable.
       if (isMatched && allItems.length <= 60) {
         const shortName = item.name.length > 16 ? item.name.slice(0, 15) + '…' : item.name;

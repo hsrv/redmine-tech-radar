@@ -30,6 +30,16 @@ type StatusMeta struct {
 	Label string              `json:"label"`
 }
 
+// Movement indicates how a technology moved on the radar recently.
+type Movement string
+
+const (
+	MovementNone Movement = "none"
+	MovementNew  Movement = "new"
+	MovementUp   Movement = "up"
+	MovementDown Movement = "down"
+)
+
 // TechItem represents a single technology entry mapped from a Redmine issue.
 type TechItem struct {
 	ID                  int                 `json:"id"`
@@ -40,7 +50,12 @@ type TechItem struct {
 	InvestigationStatus InvestigationStatus `json:"investigationStatus"`
 	RedmineStatusName   string              `json:"redmineStatusName"`
 	Tags                []string            `json:"tags,omitempty"`
+	Movement            Movement            `json:"movement"`
+	Votes               int                 `json:"votes"`
+	CreatedOn           time.Time           `json:"createdOn"`
 	UpdatedOn           time.Time           `json:"updatedOn"`
+	IsNew               bool                `json:"isNew"`
+	IsRecentlyUpdated   bool                `json:"isRecentlyUpdated"`
 	RedmineURL          string              `json:"redmineUrl"`
 }
 
@@ -81,6 +96,9 @@ type RadarPayload struct {
 	Title          string         `json:"title"`
 	DemoMode       bool           `json:"demoMode"`
 	AllowCreate    bool           `json:"allowCreate"`
+	AllowVote      bool           `json:"allowVote"`
+	CurrentUser    string         `json:"currentUser,omitempty"`
+	RecentDays     int            `json:"recentDays"`
 	TextFormatting string         `json:"textFormatting"`
 	DefaultTheme   string         `json:"defaultTheme"`
 	CustomColors   *RadarColors   `json:"customColors,omitempty"`
@@ -89,6 +107,12 @@ type RadarPayload struct {
 	Rings          []RingMeta     `json:"rings"`
 	Statuses       []StatusMeta   `json:"statuses"`
 	Items          []TechItem     `json:"items"`
+}
+
+// VoteResponse is returned by POST /api/items/{id}/vote.
+type VoteResponse struct {
+	ID    int `json:"id"`
+	Votes int `json:"votes"`
 }
 
 // CreateItemRequest is the payload for POST /api/items.

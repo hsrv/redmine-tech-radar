@@ -33,7 +33,11 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 				InvestigationStatus: model.StatusInvestigated,
 				RedmineStatusName:   "完了",
 				Tags:                []string{"backend", "binary"},
+				Movement:            model.MovementUp,
+				Votes:               5,
+				CreatedOn:           now.Add(-90 * 24 * time.Hour),
 				UpdatedOn:           now.Add(-48 * time.Hour),
+				IsRecentlyUpdated:   true,
 				RedmineURL:          "https://redmine.example.local/issues/101",
 			},
 			Description: "## 調査概要\nWindows社内サーバー向けにランタイム不要の単一 `.exe` を配布する用途で評価。\n\n### メリット\n- 標準ライブラリのみでHTTPサーバーを構築可能\n- 外部依存が少なく脆弱性対応コストが低い\n- 後方互換性が高く長期運用に強い\n\n### 結論\n社内ツール・APIプロキシ開発の標準選択肢として **Adopt** 推奨。",
@@ -70,7 +74,11 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 				InvestigationStatus: model.StatusInvestigating,
 				RedmineStatusName:   "進行中",
 				Tags:                []string{"frontend", "ssr"},
+				Movement:            model.MovementUp,
+				Votes:               3,
+				CreatedOn:           now.Add(-40 * 24 * time.Hour),
 				UpdatedOn:           now.Add(-12 * time.Hour),
+				IsRecentlyUpdated:   true,
 				RedmineURL:          "https://redmine.example.local/issues/103",
 			},
 			Description: "## 調査目的\n管理画面系アプリでフロントエンドのビルド複雑性を下げられるか検証中。\n\n### 検証項目\n- Go `html/template` との組み合わせ\n- 複雑なフォーム・状態管理の限界点",
@@ -156,7 +164,11 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 				InvestigationStatus: model.StatusInvestigating,
 				RedmineStatusName:   "進行中",
 				Tags:                []string{"ai", "agent"},
+				Movement:            model.MovementNew,
+				Votes:               7,
+				CreatedOn:           now.Add(-5 * 24 * time.Hour),
 				UpdatedOn:           now.Add(-5 * time.Hour),
+				IsNew:               true,
 				RedmineURL:          "https://redmine.example.local/issues/108",
 			},
 			Description: "## 調査目的\nRedmineや社内ドキュメントをAIエージェントから安全に参照する仕組みとして評価中。\n\n### 確認中のリスク\n- 権限昇格防止・読み取り専用スコープ設計\n- 社内閉域網での利用可否",
@@ -173,7 +185,11 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 				InvestigationStatus: model.StatusUninvestigated,
 				RedmineStatusName:   "新規",
 				Tags:                []string{"ai", "rag", "security"},
+				Movement:            model.MovementNew,
+				Votes:               4,
+				CreatedOn:           now.Add(-2 * 24 * time.Hour),
 				UpdatedOn:           now.Add(-2 * time.Hour),
+				IsNew:               true,
 				RedmineURL:          "https://redmine.example.local/issues/109",
 			},
 			Description: "## 調査リクエスト\n機密情報を含む設計書を扱うため、オンプレミスGPUサーバーでのLocal LLM＋RAGの現実的なコストと精度を調査したい。",
@@ -189,6 +205,9 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 				InvestigationStatus: model.StatusInvestigated,
 				RedmineStatusName:   "完了",
 				Tags:                []string{"legacy"},
+				Movement:            model.MovementDown,
+				Votes:               0,
+				CreatedOn:           now.Add(-240 * time.Hour),
 				UpdatedOn:           now.Add(-240 * time.Hour),
 				RedmineURL:          "https://redmine.example.local/issues/110",
 			},
@@ -205,7 +224,11 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 				InvestigationStatus: model.StatusUninvestigated,
 				RedmineStatusName:   "新規",
 				Tags:                []string{"javascript"},
+				Movement:            model.MovementNew,
+				Votes:               2,
+				CreatedOn:           now.Add(-1 * time.Hour),
 				UpdatedOn:           now.Add(-1 * time.Hour),
+				IsNew:               true,
 				RedmineURL:          "https://redmine.example.local/issues/111",
 			},
 			Description: "## 調査リクエスト\nWindows環境での安定性とCIビルド高速化の効果を確認したい。",
@@ -272,7 +295,11 @@ func (d *DemoProvider) CreateItem(_ context.Context, req model.CreateItemRequest
 			RingID:              outerRing,
 			InvestigationStatus: model.StatusUninvestigated,
 			RedmineStatusName:   "新規",
+			Movement:            model.MovementNew,
+			Votes:               1,
+			CreatedOn:           time.Now(),
 			UpdatedOn:           time.Now(),
+			IsNew:               true,
 			RedmineURL:          fmt.Sprintf("https://redmine.example.local/issues/%d", id),
 		},
 		Description: desc,
@@ -283,4 +310,17 @@ func (d *DemoProvider) CreateItem(_ context.Context, req model.CreateItemRequest
 
 	item := detail.TechItem
 	return &item, nil
+}
+
+func (d *DemoProvider) VoteItem(_ context.Context, id int, _ string) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	it, ok := d.items[id]
+	if !ok {
+		return 0, fmt.Errorf("item %d not found", id)
+	}
+	it.Votes++
+	d.items[id] = it
+	return it.Votes, nil
 }

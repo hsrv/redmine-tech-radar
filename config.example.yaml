@@ -9,6 +9,11 @@ server:
   title: "IT Trend Tech Radar"
   # Default radar color theme: "default", "ocean", "forest", "monochrome", "dark"
   default_theme: "default"
+  # Days considered as NEW / UPDATED badges
+  recent_days: 30
+  # Optional IIS reverse proxy auth header (only trusted from trusted_proxies)
+  # trusted_user_header: "X-Remote-User"
+  trusted_proxies: ["127.0.0.1", "::1"]
   # Optional custom hex colors (#RGB or #RRGGBB). Uncomment to override preset colors.
   # radar_colors:
   #   ring_backgrounds: ["#dbeafe", "#e2e8f0", "#f1f5f9", "#f8fafc"]
@@ -36,6 +41,8 @@ redmine:
   timeout_seconds: 15
   cache_ttl_seconds: 300
   allow_create: true
+  # Set false if your Redmine Bot role does not have "Edit issues" permission
+  allow_vote: true
   create_default_status_id: 1
   create_rate_limit_per_min: 10
 
@@ -58,6 +65,10 @@ mapping:
       redmine_value: "Techniques & AI"
 
   ring_field_id: 11
+  # Optional custom field IDs (set 0 to disable)
+  tags_field_id: 0       # Comma-separated string or multi-select list
+  movement_field_id: 0   # Values: "new", "up", "down", "none"
+  votes_field_id: 0      # Integer field for "+1 気になる" votes (if 0, appends a journal note)
   rings:
     - id: "adopt"
       name: "Adopt"
