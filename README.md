@@ -2,6 +2,8 @@
 
 Redmineで管理しているITトレンド・技術調査チケットを、社内メンバー向けに **テクノロジーレーダー形式** で可視化する軽量OSSです。
 
+![Redmine Tech Radar Demo](docs/images/demo-screen.png)
+
 - **単一バイナリ配布（約8MB）**: Go標準ライブラリ中心＋フロントエンド（TypeScript/Vite）を `go:embed` で同梱。公開先WindowsサーバーにランタイムやDockerは不要です。
 - **メンテコスト＆セキュリティ最小設計**: 外部CDN非依存（社内閉域網動作）、APIキーはバックエンドのみ保持、IIS＋Windows認証リバースプロキシ対応。
 
@@ -72,6 +74,19 @@ Windowsサービス化や **IISリバースプロキシ＋Windows認証** の設
 - [DESIGN.md](DESIGN.md) — 詳細設計書（ディレクトリ構成・設定スキーマ・API仕様）
 - [docs/redmine-setup-guide.md](docs/redmine-setup-guide.md) — Redmine プロジェクト作成・セットアップ例
 - [docs/windows-iis-deploy.md](docs/windows-iis-deploy.md) — Windows / IIS 社内公開ガイド
+
+---
+
+## 使用 OSS（Third-Party Open Source Software）
+
+メンテナンスコストとセキュリティリスクを最小化するため、外部依存を極限まで絞っています（**フロントエンドのランタイム外部依存は 0 件**です）。
+
+| OSS 名 | 用途 | 区分 | ライセンス |
+| --- | --- | --- | --- |
+| [Go](https://go.dev/) | バックエンドサーバー・単一バイナリ実行環境（標準ライブラリ中心） | ランタイム / ビルド | BSD-3-Clause |
+| [gopkg.in/yaml.v3](https://github.com/go-yaml/yaml) | `config.yaml` の YAML パース | バックエンド依存 | MIT / Apache-2.0 |
+| [TypeScript](https://www.typescriptlang.org/) | フロントエンド型チェック・実装 | ビルド時のみ（devDependency） | Apache-2.0 |
+| [Vite](https://vite.dev/) | フロントエンドバンドル（ビルド成果物を `go:embed` で同梱） | ビルド時のみ（devDependency） | MIT |
 
 ---
 
