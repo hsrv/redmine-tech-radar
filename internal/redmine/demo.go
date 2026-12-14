@@ -245,11 +245,31 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 			Description: "## 調査リクエスト\nWindows環境での安定性とCIビルド高速化の効果を確認したい。",
 			Author:      "井上",
 		},
+		{
+			TechItem: model.TechItem{
+				ID:                  112,
+				Name:                "Bower (Archived)",
+				Summary:             "フロントエンドパッケージマネージャ（開発終了・npm/Viteへ移行済み）",
+				QuadrantID:          "tools",
+				RingID:              "hold",
+				InvestigationStatus: model.StatusInvestigated,
+				RedmineStatusName:   "アーカイブ",
+				Tags:                []string{"legacy", "frontend"},
+				Movement:            model.MovementNone,
+				Votes:               0,
+				CreatedOn:           now.Add(-400 * 24 * time.Hour),
+				UpdatedOn:           now.Add(-380 * 24 * time.Hour),
+				Archived:            true,
+				RedmineURL:          "https://redmine.example.local/issues/112",
+			},
+			Description: "## アーカイブ理由\n公式に非推奨となり、社内プロジェクトでもすべて npm / Vite へ移行完了したためアーカイブ。",
+			Author:      "佐藤",
+		},
 	}
 
 	p := &DemoProvider{
 		cfg:    cfg,
-		nextID: 112,
+		nextID: 113,
 		items:  make(map[int]model.TechItemDetail, len(seed)),
 		order:  make([]int, 0, len(seed)),
 	}

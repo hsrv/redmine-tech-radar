@@ -26,6 +26,7 @@ interface AppState {
   ringFilter: string;
   tagFilter: string;
   sortOrder: SortOrder;
+  showArchived: boolean;
   themeId: string;
   liveThemeOverride: RadarTheme | null;
   colorPickerOpen: boolean;
@@ -121,6 +122,7 @@ const state: AppState = {
   ringFilter: initialParams.ring,
   tagFilter: initialParams.tag,
   sortOrder: 'updated',
+  showArchived: false,
   themeId: localStorage.getItem(THEME_STORAGE_KEY) || '',
   liveThemeOverride: null,
   colorPickerOpen: false,
@@ -175,10 +177,19 @@ function normalizeText(s: string): string {
   return s.toLowerCase().replace(/[\s\-_./()（）]+/g, '');
 }
 
+function getActiveItems(): TechItem[] {
+  return (state.data?.items ?? []).filter((i) => !i.archived);
+}
+
+function getArchivedItems(): TechItem[] {
+  return (state.data?.items ?? []).filter((i) => i.archived);
+}
+
 function getAllTags(): string[] {
   if (!state.data) return [];
   const set = new Set<string>();
   for (const item of state.data.items) {
+    if (item.archived && !state.showArchived) continue;
     for (const t of item.tags ?? []) {
       set.add(t);
     }
@@ -186,34 +197,33 @@ function getAllTags(): string[] {
   return [...set].sort((a, b) => a.localeCompare(b));
 }
 
-function getFilteredItems(): TechItem[] {
-  if (!state.data) return [];
+function matchesSearchAndFilters(item: TechItem, ignoreStatusForArchive = false): boolean {
   const q = state.query.trim().toLowerCase();
   const qNorm = normalizeText(q);
 
-  const list = state.data.items.filter((item) => {
-    if (state.statusFilter !== 'all' && item.investigationStatus !== state.statusFilter) {
+  if (!ignoreStatusForArchive && state.statusFilter !== 'all' && item.investigationStatus !== state.statusFilter) {
+    return false;
+  }
+  if (state.quadrantFilter !== 'all' && item.quadrantId !== state.quadrantFilter) {
+    return false;
+  }
+  if (state.ringFilter !== 'all' && item.ringId !== state.ringFilter) {
+    return false;
+  }
+  if (state.tagFilter !== 'all' && !(item.tags ?? []).includes(state.tagFilter)) {
+    return false;
+  }
+  if (q) {
+    const hay = `${item.name} ${item.summary} ${(item.tags ?? []).join(' ')}`.toLowerCase();
+    const nameNorm = normalizeText(item.name);
+    if (!hay.includes(q) && (!qNorm || !nameNorm.includes(qNorm))) {
       return false;
     }
-    if (state.quadrantFilter !== 'all' && item.quadrantId !== state.quadrantFilter) {
-      return false;
-    }
-    if (state.ringFilter !== 'all' && item.ringId !== state.ringFilter) {
-      return false;
-    }
-    if (state.tagFilter !== 'all' && !(item.tags ?? []).includes(state.tagFilter)) {
-      return false;
-    }
-    if (q) {
-      const hay = `${item.name} ${item.summary} ${(item.tags ?? []).join(' ')}`.toLowerCase();
-      const nameNorm = normalizeText(item.name);
-      if (!hay.includes(q) && (!qNorm || !nameNorm.includes(qNorm))) {
-        return false;
-      }
-    }
-    return true;
-  });
+  }
+  return true;
+}
 
+function sortItems(list: TechItem[]): TechItem[] {
   if (state.sortOrder === 'votes') {
     list.sort((a, b) => b.votes - a.votes || b.updatedOn.localeCompare(a.updatedOn));
   } else if (state.sortOrder === 'name') {
@@ -222,6 +232,16 @@ function getFilteredItems(): TechItem[] {
     list.sort((a, b) => b.updatedOn.localeCompare(a.updatedOn));
   }
   return list;
+}
+
+function getFilteredItems(): TechItem[] {
+  return sortItems(getActiveItems().filter((item) => matchesSearchAndFilters(item, false)));
+}
+
+function getMatchedArchivedItems(): TechItem[] {
+  const hasQuery = state.query.trim().length > 0;
+  if (!state.showArchived && !hasQuery) return [];
+  return sortItems(getArchivedItems().filter((item) => matchesSearchAndFilters(item, true)));
 }
 
 function findPotentialDuplicates(inputName: string): TechItem[] {
@@ -370,6 +390,12 @@ function buildShell(): void {
         <div class="list-meta">
           <span id="result-count"></span>
           <span id="fetched-at"></span>
+        </div>
+        <div class="archive-toggle-row" id="archive-toggle-row" style="display:none">
+          <label class="archive-toggle-label">
+            <input type="checkbox" id="chk-show-archived" />
+            <span id="lbl-show-archived"></span>
+          </label>
         </div>
         <div class="item-list" id="item-list"></div>
       </aside>
@@ -589,6 +615,12 @@ function bindEvents(): void {
   const sortSelect = document.getElementById('sort-select') as HTMLSelectElement;
   sortSelect.addEventListener('change', () => {
     state.sortOrder = sortSelect.value as SortOrder;
+    renderContent();
+  });
+
+  const chkArchived = document.getElementById('chk-show-archived') as HTMLInputElement;
+  chkArchived.addEventListener('change', () => {
+    state.showArchived = chkArchived.checked;
     renderContent();
   });
 
@@ -1021,6 +1053,7 @@ function renderDrawer(): void {
 
   body.innerHTML = `
     <div class="meta-grid">
+      ${item.archived ? `<span class="badge-archived">${escapeHtml(t.archivedBadge)}</span>` : ''}
       <span class="status-badge status-${item.investigationStatus}">${escapeHtml(statusLabel(item.investigationStatus))} (${escapeHtml(item.redmineStatusName)})</span>
       <span class="ring-pill">${escapeHtml(ringName(item.ringId))}</span>
       <span class="ring-pill">${escapeHtml(quadrantName(item.quadrantId))}</span>
@@ -1077,14 +1110,15 @@ function showTooltip(item: TechItem | null, event?: MouseEvent): void {
 
 function renderHeaderProgress(): void {
   const el = document.getElementById('header-progress')!;
-  if (!state.data || state.data.items.length === 0) {
+  const active = getActiveItems();
+  if (!state.data || active.length === 0) {
     el.style.display = 'none';
     return;
   }
   const t = msg();
-  const total = state.data.items.length;
-  const done = state.data.items.filter((i) => i.investigationStatus === 'investigated').length;
-  const wip = state.data.items.filter((i) => i.investigationStatus === 'investigating').length;
+  const total = active.length;
+  const done = active.filter((i) => i.investigationStatus === 'investigated').length;
+  const wip = active.filter((i) => i.investigationStatus === 'investigating').length;
   const donePct = Math.round((done / total) * 100);
   const wipPct = Math.round((wip / total) * 100);
 
@@ -1102,12 +1136,13 @@ function renderHeaderProgress(): void {
 function renderFilters(): void {
   if (!state.data) return;
   const t = msg();
+  const active = getActiveItems();
 
   const counts = {
-    all: state.data.items.length,
-    investigated: state.data.items.filter((i) => i.investigationStatus === 'investigated').length,
-    investigating: state.data.items.filter((i) => i.investigationStatus === 'investigating').length,
-    uninvestigated: state.data.items.filter((i) => i.investigationStatus === 'uninvestigated').length,
+    all: active.length,
+    investigated: active.filter((i) => i.investigationStatus === 'investigated').length,
+    investigating: active.filter((i) => i.investigationStatus === 'investigating').length,
+    uninvestigated: active.filter((i) => i.investigationStatus === 'uninvestigated').length,
   };
 
   const chipsEl = document.getElementById('status-chips')!;
@@ -1186,15 +1221,39 @@ function renderContent(): void {
   renderHeaderProgress();
   renderFilters();
 
+  const activeItems = getActiveItems();
+  const archivedAll = getArchivedItems();
   const filtered = getFilteredItems();
+  const matchedArchived = getMatchedArchivedItems();
   const matchedIds = new Set(filtered.map((i) => i.id));
   const locale = state.lang === 'ja' ? 'ja-JP' : 'en-US';
 
-  document.getElementById('result-count')!.textContent = t.showingCount(filtered.length, state.data.items.length);
+  document.getElementById('result-count')!.textContent = t.showingCount(filtered.length, activeItems.length);
   document.getElementById('fetched-at')!.textContent = t.fetchedAt(new Date(state.data.fetchedAt).toLocaleTimeString(locale));
 
+  const archRow = document.getElementById('archive-toggle-row')!;
+  if (archivedAll.length > 0) {
+    archRow.style.display = 'flex';
+    (document.getElementById('chk-show-archived') as HTMLInputElement).checked = state.showArchived;
+    document.getElementById('lbl-show-archived')!.textContent = t.showArchived(archivedAll.length);
+  } else {
+    archRow.style.display = 'none';
+  }
+
   const listEl = document.getElementById('item-list')!;
-  if (filtered.length === 0) {
+  const renderRow = (item: TechItem) => `
+    <button type="button" class="item-row${item.archived ? ' is-archived' : ''}${state.selectedId === item.id ? ' is-selected' : ''}" data-item-id="${item.id}">
+      <span class="row-dot ${item.investigationStatus}" title="${escapeHtml(statusLabel(item.investigationStatus))}"></span>
+      <div class="row-main">
+        <div class="item-row-top">
+          <span class="item-name">${escapeHtml(item.name)}</span>
+          ${item.archived ? `<span class="badge-archived">${escapeHtml(t.archivedBadge)}</span>` : `<span class="ring-pill">${escapeHtml(ringName(item.ringId))}</span>`}
+        </div>
+        <p class="item-summary">${escapeHtml(item.summary || t.noSummary)}</p>
+      </div>
+    </button>`;
+
+  if (filtered.length === 0 && matchedArchived.length === 0) {
     listEl.innerHTML = `
       <div class="empty-box">
         <p>${escapeHtml(state.query.trim() ? t.notFoundForQuery(state.query.trim()) : t.noMatch)}</p>
@@ -1210,21 +1269,15 @@ function renderContent(): void {
       emptyBtn.addEventListener('click', () => openCreateModal(state.query.trim()));
     }
   } else {
-    listEl.innerHTML = filtered
-      .map(
-        (item) => `
-        <button type="button" class="item-row${state.selectedId === item.id ? ' is-selected' : ''}" data-item-id="${item.id}">
-          <span class="row-dot ${item.investigationStatus}" title="${escapeHtml(statusLabel(item.investigationStatus))}"></span>
-          <div class="row-main">
-            <div class="item-row-top">
-              <span class="item-name">${escapeHtml(item.name)}</span>
-              <span class="ring-pill">${escapeHtml(ringName(item.ringId))}</span>
-            </div>
-            <p class="item-summary">${escapeHtml(item.summary || t.noSummary)}</p>
-          </div>
-        </button>`
-      )
-      .join('');
+    let html = filtered.map(renderRow).join('');
+    if (matchedArchived.length > 0) {
+      const archTitle = state.query.trim()
+        ? t.archivedMatchesTitle(matchedArchived.length)
+        : t.archivedListTitle(matchedArchived.length);
+      html += `<div class="archive-divider">${escapeHtml(archTitle)}</div>`;
+      html += matchedArchived.map(renderRow).join('');
+    }
+    listEl.innerHTML = html;
 
     listEl.querySelectorAll<HTMLButtonElement>('[data-item-id]').forEach((row) => {
       const id = Number(row.dataset.itemId);
@@ -1283,7 +1336,7 @@ function renderContent(): void {
   renderRadarSvg(document.getElementById('radar-canvas')!, {
     quadrants: state.data.quadrants,
     rings: state.data.rings,
-    allItems: state.data.items,
+    allItems: activeItems,
     matchedIds,
     selectedId: state.selectedId,
     zoomedQuadrantId: state.zoomedQuadrantId,

@@ -13,7 +13,11 @@ import (
 func mapIssueToItem(cfg *config.Config, iss redmineIssue) model.TechItem {
 	quadrantID := resolveQuadrantID(cfg, iss)
 	ringID := resolveRingID(cfg, iss)
+	archived := containsInt(cfg.Mapping.Statuses.Archived.RedmineStatusIDs, iss.Status.ID)
 	invStatus := resolveInvestigationStatus(cfg, iss.Status.ID)
+	if archived {
+		invStatus = model.StatusInvestigated
+	}
 	created, _ := time.Parse(time.RFC3339, iss.CreatedOn)
 	updated, _ := time.Parse(time.RFC3339, iss.UpdatedOn)
 
@@ -40,6 +44,7 @@ func mapIssueToItem(cfg *config.Config, iss redmineIssue) model.TechItem {
 		UpdatedOn:           updated,
 		IsNew:               isNew,
 		IsRecentlyUpdated:   isRecentlyUpdated,
+		Archived:            archived,
 		RedmineURL:          fmt.Sprintf("%s/issues/%d", cfg.Redmine.BaseURL, iss.ID),
 	}
 }

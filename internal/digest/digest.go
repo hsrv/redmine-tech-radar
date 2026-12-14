@@ -43,6 +43,9 @@ func BuildSummary(items []model.TechItem, now time.Time, days, topVotesLimit int
 
 	var uninvestigated []model.TechItem
 	for _, it := range items {
+		if it.Archived {
+			continue
+		}
 		if it.InvestigationStatus == model.StatusInvestigated && !it.UpdatedOn.IsZero() && it.UpdatedOn.After(cutoff) {
 			s.NewlyInvestigated = append(s.NewlyInvestigated, it)
 		}

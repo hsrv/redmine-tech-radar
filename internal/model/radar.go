@@ -56,6 +56,7 @@ type TechItem struct {
 	UpdatedOn           time.Time           `json:"updatedOn"`
 	IsNew               bool                `json:"isNew"`
 	IsRecentlyUpdated   bool                `json:"isRecentlyUpdated"`
+	Archived            bool                `json:"archived"`
 	RedmineURL          string              `json:"redmineUrl"`
 }
 

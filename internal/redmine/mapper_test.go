@@ -45,6 +45,15 @@ func TestMapIssueToItem(t *testing.T) {
 	if item.RedmineURL != "https://redmine.example.local/issues/42" {
 		t.Fatalf("unexpected url: %q", item.RedmineURL)
 	}
+	if item.Archived {
+		t.Fatalf("expected non-archived item")
+	}
+
+	iss.Status = redmineRef{ID: 6, Name: "却下"}
+	archivedItem := mapIssueToItem(cfg, iss)
+	if !archivedItem.Archived {
+		t.Fatalf("expected status ID 6 to be mapped as archived")
+	}
 }
 
 func TestDetectRingMovementFromJournals(t *testing.T) {

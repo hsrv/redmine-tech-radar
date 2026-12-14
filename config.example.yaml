@@ -96,6 +96,9 @@ mapping:
     investigated:
       label: "調査済み"
       redmine_status_ids: [3, 5]
+    archived:
+      label: "アーカイブ"
+      redmine_status_ids: [6]
 
 # Weekly digest notification via Microsoft Teams Webhook (--notify-digest)
 digest:

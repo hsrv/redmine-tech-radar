@@ -1115,6 +1115,57 @@ textarea:focus-visible,
   color: var(--muted);
 }
 
+.archive-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.archive-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.archive-toggle-label input {
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.archive-divider {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 10px 6px 4px;
+  border-top: 1px dashed var(--border);
+  margin-top: 6px;
+}
+
+.item-row.is-archived {
+  opacity: 0.74;
+}
+
+.item-row.is-archived:hover,
+.item-row.is-archived.is-selected {
+  opacity: 1;
+}
+
+.badge-archived {
+  background: var(--pill-bg);
+  color: var(--muted);
+  border: 1px dashed var(--input-border);
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .btn, .chip, .item-row, .zoom-tab, .attachment-item {
     transition: none;

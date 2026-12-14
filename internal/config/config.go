@@ -83,6 +83,7 @@ type StatusMappings struct {
 	Uninvestigated StatusMapping `yaml:"uninvestigated"`
 	Investigating  StatusMapping `yaml:"investigating"`
 	Investigated   StatusMapping `yaml:"investigated"`
+	Archived       StatusMapping `yaml:"archived"`
 }
 
 type StatusMapping struct {
@@ -128,6 +129,7 @@ func DefaultConfig() *Config {
 				Uninvestigated: StatusMapping{Label: "未調査", RedmineStatusIDs: []int{1}},
 				Investigating:  StatusMapping{Label: "調査中", RedmineStatusIDs: []int{2}},
 				Investigated:   StatusMapping{Label: "調査済み", RedmineStatusIDs: []int{3, 5}},
+				Archived:       StatusMapping{Label: "アーカイブ", RedmineStatusIDs: []int{6}},
 			},
 		},
 	}
@@ -229,6 +231,9 @@ func applyDefaults(cfg *Config) {
 	}
 	if cfg.Mapping.Statuses.Investigated.Label == "" {
 		cfg.Mapping.Statuses.Investigated.Label = "調査済み"
+	}
+	if cfg.Mapping.Statuses.Archived.Label == "" {
+		cfg.Mapping.Statuses.Archived.Label = "アーカイブ"
 	}
 	cfg.Redmine.BaseURL = strings.TrimRight(cfg.Redmine.BaseURL, "/")
 }

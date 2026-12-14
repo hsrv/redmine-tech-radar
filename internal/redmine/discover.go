@@ -199,10 +199,12 @@ func RenderConfigYAML(info *DiscoveryInfo) string {
 		trackerID = info.Trackers[0].ID
 	}
 
-	var uninvIDs, ingIDs, doneIDs []int
+	var uninvIDs, ingIDs, doneIDs, archIDs []int
 	for _, s := range info.Statuses {
 		lower := strings.ToLower(s.Name)
-		if s.IsClosed || strings.Contains(s.Name, "完了") || strings.Contains(s.Name, "終了") || strings.Contains(s.Name, "解決") || strings.Contains(lower, "closed") || strings.Contains(lower, "resolved") || strings.Contains(lower, "done") {
+		if strings.Contains(s.Name, "却下") || strings.Contains(s.Name, "アーカイブ") || strings.Contains(lower, "reject") || strings.Contains(lower, "archiv") {
+			archIDs = append(archIDs, s.ID)
+		} else if s.IsClosed || strings.Contains(s.Name, "完了") || strings.Contains(s.Name, "終了") || strings.Contains(s.Name, "解決") || strings.Contains(lower, "closed") || strings.Contains(lower, "resolved") || strings.Contains(lower, "done") {
 			doneIDs = append(doneIDs, s.ID)
 		} else if strings.Contains(s.Name, "進行") || strings.Contains(s.Name, "調査中") || strings.Contains(lower, "progress") {
 			ingIDs = append(ingIDs, s.ID)
@@ -218,6 +220,9 @@ func RenderConfigYAML(info *DiscoveryInfo) string {
 	}
 	if len(doneIDs) == 0 {
 		doneIDs = []int{3, 5}
+	}
+	if len(archIDs) == 0 {
+		archIDs = []int{6}
 	}
 
 	guessCF := func(keywords ...string) int {
@@ -314,7 +319,8 @@ func RenderConfigYAML(info *DiscoveryInfo) string {
 	b.WriteString("  statuses:\n")
 	b.WriteString(fmt.Sprintf("    uninvestigated:\n      label: \"未調査\"\n      redmine_status_ids: [%s]\n", joinInts(uninvIDs)))
 	b.WriteString(fmt.Sprintf("    investigating:\n      label: \"調査中\"\n      redmine_status_ids: [%s]\n", joinInts(ingIDs)))
-	b.WriteString(fmt.Sprintf("    investigated:\n      label: \"調査済み\"\n      redmine_status_ids: [%s]\n\n", joinInts(doneIDs)))
+	b.WriteString(fmt.Sprintf("    investigated:\n      label: \"調査済み\"\n      redmine_status_ids: [%s]\n", joinInts(doneIDs)))
+	b.WriteString(fmt.Sprintf("    archived:\n      label: \"アーカイブ\"\n      redmine_status_ids: [%s]\n\n", joinInts(archIDs)))
 
 	b.WriteString("digest:\n")
 	b.WriteString("  webhook_url: \"\"  # Set DIGEST_WEBHOOK_URL env var\n")

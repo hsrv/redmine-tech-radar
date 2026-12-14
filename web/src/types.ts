@@ -47,6 +47,7 @@ export interface TechItem {
   updatedOn: string;
   isNew: boolean;
   isRecentlyUpdated: boolean;
+  archived: boolean;
   redmineUrl: string;
 }
 
