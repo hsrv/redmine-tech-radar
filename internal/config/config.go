@@ -17,6 +17,14 @@ type Config struct {
 	DemoMode bool          `yaml:"demo_mode"`
 	Redmine  RedmineConfig `yaml:"redmine"`
 	Mapping  MappingConfig `yaml:"mapping"`
+	Digest   DigestConfig  `yaml:"digest"`
+}
+
+type DigestConfig struct {
+	WebhookURL     string `yaml:"webhook_url"`
+	Days           int    `yaml:"days"`
+	TopVotesLimit  int    `yaml:"top_votes_limit"`
+	RadarPublicURL string `yaml:"radar_public_url"`
 }
 
 type ServerConfig struct {
@@ -165,6 +173,9 @@ func applyEnvOverrides(cfg *Config) {
 	if v := strings.TrimSpace(os.Getenv("RADAR_DEMO_MODE")); strings.EqualFold(v, "true") || v == "1" {
 		cfg.DemoMode = true
 	}
+	if v := strings.TrimSpace(os.Getenv("DIGEST_WEBHOOK_URL")); v != "" {
+		cfg.Digest.WebhookURL = v
+	}
 }
 
 func applyDefaults(cfg *Config) {
@@ -180,6 +191,13 @@ func applyDefaults(cfg *Config) {
 	if cfg.Server.RecentDays <= 0 {
 		cfg.Server.RecentDays = 30
 	}
+	if cfg.Digest.Days <= 0 {
+		cfg.Digest.Days = 7
+	}
+	if cfg.Digest.TopVotesLimit <= 0 {
+		cfg.Digest.TopVotesLimit = 3
+	}
+	cfg.Digest.RadarPublicURL = strings.TrimRight(strings.TrimSpace(cfg.Digest.RadarPublicURL), "/")
 	if len(cfg.Server.TrustedProxies) == 0 {
 		cfg.Server.TrustedProxies = []string{"127.0.0.1", "::1"}
 	}

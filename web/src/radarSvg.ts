@@ -7,9 +7,11 @@ export interface RadarRenderOptions {
   allItems: TechItem[];
   matchedIds: Set<number>;
   selectedId: number | null;
+  zoomedQuadrantId: string | null;
   theme: RadarTheme;
   onSelect: (item: TechItem) => void;
   onHover: (item: TechItem | null, event?: MouseEvent) => void;
+  onToggleZoom: (quadrantId: string | null) => void;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -49,19 +51,43 @@ function statusStyle(
 }
 
 export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions): void {
-  const { quadrants, rings, allItems, matchedIds, selectedId, theme, onSelect, onHover } = opts;
+  const { quadrants, rings, allItems, matchedIds, selectedId, zoomedQuadrantId, theme, onSelect, onHover, onToggleZoom } = opts;
   const size = 760;
   const cx = size / 2;
   const cy = size / 2;
   const maxR = 325;
 
+  const qIndexMap = new Map(quadrants.map((q, i) => [q.id, i]));
+  const zoomedIdx = zoomedQuadrantId ? (qIndexMap.get(zoomedQuadrantId) ?? -1) : -1;
+
+  // Compute viewBox for full view or zoomed single-quadrant view.
+  const quadrantViewBoxes = [
+    '350 0 410 410',   // Q0: Top-Right
+    '350 350 410 410', // Q1: Bottom-Right
+    '0 350 410 410',   // Q2: Bottom-Left
+    '0 0 410 410',     // Q3: Top-Left
+  ];
+  const viewBox = zoomedIdx >= 0 ? quadrantViewBoxes[zoomedIdx % 4] : `0 0 ${size} ${size}`;
+
   const svg = el('svg', {
-    viewBox: `0 0 ${size} ${size}`,
+    viewBox,
     class: 'radar-svg',
     role: 'img',
     'aria-label': 'Technology Radar',
     style: `background:${theme.canvasBg};border-radius:10px;`,
   });
+
+  // Embed minimal styles inside SVG so exported SVG/PNG files look identical standalone.
+  const embeddedStyle = el('style');
+  embeddedStyle.textContent = `
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; }
+    .radar-ring-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; }
+    .radar-quadrant-label { font-size: 13px; font-weight: 700; cursor: pointer; }
+    .radar-quadrant-label:hover { text-decoration: underline; }
+    .radar-blip-label { font-size: 11px; font-weight: 600; paint-order: stroke; stroke-width: 3px; stroke-linejoin: round; }
+    .radar-blip.is-dimmed { opacity: 0.18; }
+  `;
+  svg.appendChild(embeddedStyle);
 
   const ringCount = Math.max(1, rings.length);
   const ringStep = maxR / ringCount;
@@ -106,15 +132,16 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
     svg.appendChild(label);
   });
 
-  // Quadrant labels placed neatly in corners.
+  // Quadrant labels placed neatly in corners (clickable to zoom into that quadrant).
   const quadrantCorners: Array<{ x: number; y: number; anchor: string }> = [
-    { x: size - 16, y: 28, anchor: 'end' },      // Q0: Top-Right
+    { x: size - 16, y: 28, anchor: 'end' },        // Q0: Top-Right
     { x: size - 16, y: size - 16, anchor: 'end' }, // Q1: Bottom-Right
-    { x: 16, y: size - 16, anchor: 'start' },    // Q2: Bottom-Left
-    { x: 16, y: 28, anchor: 'start' },           // Q3: Top-Left
+    { x: 16, y: size - 16, anchor: 'start' },      // Q2: Bottom-Left
+    { x: 16, y: 28, anchor: 'start' },             // Q3: Top-Left
   ];
   quadrants.forEach((q, idx) => {
     const pos = quadrantCorners[idx % 4];
+    const isThisZoomed = zoomedQuadrantId === q.id;
     const text = el('text', {
       x: pos.x,
       y: pos.y,
@@ -122,12 +149,12 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
       class: 'radar-quadrant-label',
       fill: theme.quadrantLabelColor,
     });
-    text.textContent = q.name;
+    text.textContent = isThisZoomed ? `${q.name}（クリックで全体表示）` : `${q.name} ⌕`;
+    text.addEventListener('click', () => onToggleZoom(isThisZoomed ? null : q.id));
     svg.appendChild(text);
   });
 
   // Group items by (quadrantIdx, ringIdx) to spread them cleanly and avoid overlap.
-  const qIndexMap = new Map(quadrants.map((q, i) => [q.id, i]));
   const rIndexMap = new Map(rings.map((r, i) => [r.id, i]));
   const buckets = new Map<string, TechItem[]>();
 
@@ -264,9 +291,10 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
         );
       }
 
-      // Short label beside matched blips when total count is reasonable.
-      if (isMatched && allItems.length <= 60) {
-        const shortName = item.name.length > 16 ? item.name.slice(0, 15) + '…' : item.name;
+      // Short label beside matched blips (always show when zoomed in, or when total count <= 60).
+      if (isMatched && (zoomedIdx >= 0 || allItems.length <= 60)) {
+        const maxLen = zoomedIdx >= 0 ? 24 : 16;
+        const shortName = item.name.length > maxLen ? item.name.slice(0, maxLen - 1) + '…' : item.name;
         const lbl = el('text', {
           x: 12,
           y: 4,

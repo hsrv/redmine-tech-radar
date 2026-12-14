@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -13,6 +14,7 @@ import (
 
 	radarapp "github.com/hsrv/redmine-tech-radar"
 	"github.com/hsrv/redmine-tech-radar/internal/config"
+	"github.com/hsrv/redmine-tech-radar/internal/digest"
 	"github.com/hsrv/redmine-tech-radar/internal/redmine"
 	"github.com/hsrv/redmine-tech-radar/internal/server"
 )
@@ -22,6 +24,8 @@ func main() {
 	demoMode := flag.Bool("demo", false, "Run with built-in sample data without connecting to Redmine")
 	listenAddr := flag.String("listen", "", "Override server listen address (e.g. 127.0.0.1:8080)")
 	checkConfig := flag.Bool("check-config", false, "Validate configuration and test Redmine connectivity, then exit")
+	notifyDigest := flag.Bool("notify-digest", false, "Send weekly digest notification to Microsoft Teams Webhook and exit")
+	dryRun := flag.Bool("dry-run", false, "Used with -notify-digest to print Teams Adaptive Card JSON without sending")
 	flag.Parse()
 
 	if *demoMode {
@@ -43,11 +47,20 @@ func main() {
 
 	var provider redmine.Provider
 	if cfg.DemoMode {
-		log.Println("Starting in DEMO mode (built-in sample data, Redmine connection disabled)")
 		provider = redmine.NewDemoProvider(cfg)
 	} else {
-		log.Printf("Connecting to Redmine at %s (project=%s)", cfg.Redmine.BaseURL, cfg.Redmine.ProjectID)
 		provider = redmine.NewClient(cfg)
+	}
+
+	if *notifyDigest {
+		runNotifyDigest(cfg, provider, *dryRun)
+		return
+	}
+
+	if cfg.DemoMode {
+		log.Println("Starting in DEMO mode (built-in sample data, Redmine connection disabled)")
+	} else {
+		log.Printf("Connecting to Redmine at %s (project=%s)", cfg.Redmine.BaseURL, cfg.Redmine.ProjectID)
 	}
 
 	webFS, err := radarapp.WebDistFS()
@@ -109,4 +122,29 @@ func runCheckConfig(cfg *config.Config) {
 		os.Exit(1)
 	}
 	fmt.Println("診断完了: すべてのチェックに合格しました。")
+}
+
+func runNotifyDigest(cfg *config.Config, provider redmine.Provider, dryRun bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.Redmine.TimeoutSeconds)*time.Second)
+	defer cancel()
+
+	items, err := provider.ListItems(ctx)
+	if err != nil {
+		log.Fatalf("digest: failed to fetch items: %v", err)
+	}
+
+	summary := digest.BuildSummary(items, time.Now(), cfg.Digest.Days, cfg.Digest.TopVotesLimit)
+	payload := digest.BuildTeamsAdaptiveCard(cfg, summary)
+
+	if dryRun {
+		pretty, _ := json.MarshalIndent(payload, "", "  ")
+		fmt.Println(string(pretty))
+		return
+	}
+
+	if err := digest.SendTeamsWebhook(ctx, cfg.Digest.WebhookURL, payload, 15*time.Second); err != nil {
+		log.Fatalf("digest: failed to send Teams webhook: %v", err)
+	}
+	log.Printf("Weekly digest sent to Microsoft Teams (investigated=%d, topVoted=%d, newlyAdded=%d)",
+		len(summary.NewlyInvestigated), len(summary.TopVotedUninvestigated), len(summary.NewlyAdded))
 }

@@ -50,6 +50,7 @@ func mapIssueToDetail(cfg *config.Config, iss redmineIssue) model.TechItemDetail
 		TechItem:    item,
 		Description: iss.Description,
 		Journals:    make([]model.Journal, 0, len(iss.Journals)),
+		Attachments: make([]model.Attachment, 0, len(iss.Attachments)),
 	}
 	if iss.Author != nil {
 		detail.Author = iss.Author.Name
@@ -67,6 +68,23 @@ func mapIssueToDetail(cfg *config.Config, iss redmineIssue) model.TechItemDetail
 			Author:    j.User.Name,
 			Notes:     j.Notes,
 			CreatedOn: created,
+		})
+	}
+	for _, a := range iss.Attachments {
+		created, _ := time.Parse(time.RFC3339, a.CreatedOn)
+		author := ""
+		if a.Author != nil {
+			author = a.Author.Name
+		}
+		detail.Attachments = append(detail.Attachments, model.Attachment{
+			ID:          a.ID,
+			Filename:    a.Filename,
+			Filesize:    a.Filesize,
+			ContentType: a.ContentType,
+			Description: a.Description,
+			Author:      author,
+			CreatedOn:   created,
+			URL:         fmt.Sprintf("%s/attachments/%d", cfg.Redmine.BaseURL, a.ID),
 		})
 	}
 	return detail

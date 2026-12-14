@@ -67,13 +67,26 @@ type Journal struct {
 	CreatedOn time.Time `json:"createdOn"`
 }
 
-// TechItemDetail includes full ticket description and journal notes.
+// Attachment represents a file attached to a Redmine issue.
+type Attachment struct {
+	ID          int       `json:"id"`
+	Filename    string    `json:"filename"`
+	Filesize    int64     `json:"filesize"`
+	ContentType string    `json:"contentType,omitempty"`
+	Description string    `json:"description,omitempty"`
+	Author      string    `json:"author,omitempty"`
+	CreatedOn   time.Time `json:"createdOn"`
+	URL         string    `json:"url"`
+}
+
+// TechItemDetail includes full ticket description, journal notes, and attachments.
 type TechItemDetail struct {
 	TechItem
-	Description string    `json:"description"`
-	Author      string    `json:"author,omitempty"`
-	AssignedTo  string    `json:"assignedTo,omitempty"`
-	Journals    []Journal `json:"journals"`
+	Description string       `json:"description"`
+	Author      string       `json:"author,omitempty"`
+	AssignedTo  string       `json:"assignedTo,omitempty"`
+	Journals    []Journal    `json:"journals"`
+	Attachments []Attachment `json:"attachments"`
 }
 
 // RadarColors allows customizing the SVG radar color palette via config.yaml.

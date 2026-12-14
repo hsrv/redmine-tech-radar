@@ -57,11 +57,23 @@ export interface Journal {
   createdOn: string;
 }
 
+export interface Attachment {
+  id: number;
+  filename: string;
+  filesize: number;
+  contentType?: string;
+  description?: string;
+  author?: string;
+  createdOn: string;
+  url: string;
+}
+
 export interface TechItemDetail extends TechItem {
   description: string;
   author?: string;
   assignedTo?: string;
   journals: Journal[];
+  attachments: Attachment[];
 }
 
 export interface RadarPayload {

@@ -97,3 +97,12 @@ mapping:
     investigated:
       label: "調査済み"
       redmine_status_ids: [3, 5]
+
+# Weekly digest notification via Microsoft Teams Webhook (--notify-digest)
+digest:
+  # Tip: Keep webhook_url empty here and pass it via DIGEST_WEBHOOK_URL env var.
+  webhook_url: ""
+  days: 7
+  top_votes_limit: 3
+  # Optional public URL of your Tech Radar (used for deep links & "Open Radar" button in Teams)
+  radar_public_url: "https://radar.example.local"

@@ -46,6 +46,10 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 			Journals: []model.Journal{
 				{ID: 1, Author: "鈴木", Notes: "Windows Server 2022 + IIS リバースプロキシ構成で動作確認済み。メモリ消費は約18MB。", CreatedOn: now.Add(-24 * time.Hour)},
 			},
+			Attachments: []model.Attachment{
+				{ID: 501, Filename: "go-single-binary-benchmark.pdf", Filesize: 428512, ContentType: "application/pdf", Description: "メモリ・起動速度ベンチマーク資料", Author: "鈴木", CreatedOn: now.Add(-24 * time.Hour), URL: "https://redmine.example.local/attachments/501"},
+				{ID: 502, Filename: "iis-reverse-proxy-arch.png", Filesize: 184320, ContentType: "image/png", Description: "社内公開構成図", Author: "佐藤", CreatedOn: now.Add(-36 * time.Hour), URL: "https://redmine.example.local/attachments/502"},
+			},
 		},
 		{
 			TechItem: model.TechItem{

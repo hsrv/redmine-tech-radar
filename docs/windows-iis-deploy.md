@@ -86,3 +86,24 @@ IISに以下の公式拡張をインストールします：
 IISを使わず社内LAN内のみで直接公開する場合：
 1. `config.yaml` で `server.listen: "0.0.0.0:8080"` に設定
 2. Windows Defender ファイアウォールで TCP 8080 番ポートの受信を**社内IPセグメントのみ**に制限する
+
+---
+
+## 6. Microsoft Teams 週次ダイジェスト通知（Windows タスクスケジューラ）
+
+毎週決まった曜日（例：月曜 9:00）に、以下の3セクションを Teams チャネルへ Adaptive Card で自動投稿できます：
+1. 今週新しく「調査済み」になった技術
+2. 未調査で「気になる (+1)」票が多い技術 トップN
+3. 今週新しく追加された技術
+
+### 事前テスト（dry-run）
+```powershell
+$env:REDMINE_API_KEY = "your_bot_api_key_here"
+.\redmine-tech-radar.exe -config .\config.yaml -notify-digest -dry-run
+```
+
+### タスクスケジューラ登録用コマンド例
+環境変数 `REDMINE_API_KEY` および `DIGEST_WEBHOOK_URL`（Teams Workflows Webhook URL）を設定したうえで、以下のコマンドを週次実行します：
+```powershell
+C:\apps\redmine-tech-radar\redmine-tech-radar.exe -config C:\apps\redmine-tech-radar\config.yaml -notify-digest
+```

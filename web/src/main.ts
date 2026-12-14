@@ -1,8 +1,9 @@
 import './style.css';
 import { createItem, fetchItemDetail, fetchRadar, refreshRadarCache, voteItem } from './api';
+import { buildMarkdownTable, buildRadarColorsYaml, downloadCsv, downloadRadarPng, downloadRadarSvg } from './export';
 import { escapeHtml, renderSafeMarkup } from './markdown';
 import { renderRadarSvg } from './radarSvg';
-import { RADAR_THEMES, resolveRadarTheme } from './themes';
+import { RADAR_THEMES, resolveRadarTheme, type RadarTheme } from './themes';
 import type { InvestigationStatus, Movement, RadarPayload, TechItem, TechItemDetail } from './types';
 
 const THEME_STORAGE_KEY = 'redmine-tech-radar-theme';
@@ -21,6 +22,9 @@ interface AppState {
   tagFilter: string;
   sortOrder: SortOrder;
   themeId: string;
+  liveThemeOverride: RadarTheme | null;
+  colorPickerOpen: boolean;
+  zoomedQuadrantId: string | null;
   selectedId: number | null;
   selectedDetail: TechItemDetail | null;
   detailLoading: boolean;
@@ -91,6 +95,9 @@ const state: AppState = {
   tagFilter: initialParams.tag,
   sortOrder: 'updated',
   themeId: localStorage.getItem(THEME_STORAGE_KEY) || '',
+  liveThemeOverride: null,
+  colorPickerOpen: false,
+  zoomedQuadrantId: null,
   selectedId: null,
   selectedDetail: null,
   detailLoading: false,
@@ -275,11 +282,26 @@ function buildShell(): void {
             <span class="legend-item"><span class="legend-dot hollow" id="legend-dot-uninvestigated"></span>未調査</span>
             <span class="muted" style="font-size:0.76rem">（<span style="color:#059669;font-weight:700">▲</span>昇格 / <span style="color:#dc2626;font-weight:700">▼</span>降格 / <span style="color:#2563eb;font-weight:700">●</span>新着）</span>
           </div>
-          <label class="theme-picker">
-            <span>色味:</span>
-            <select id="theme-select" aria-label="レーダーカラーテーマ"></select>
-          </label>
+          <div class="toolbar-group">
+            <label class="theme-picker">
+              <span>色味:</span>
+              <select id="theme-select" aria-label="レーダーカラーテーマ"></select>
+            </label>
+            <button class="btn btn-sm" id="btn-toggle-picker" type="button">配色調整</button>
+          </div>
         </div>
+
+        <div class="radar-toolbar">
+          <div class="toolbar-group" id="zoom-controls"></div>
+          <div class="toolbar-group">
+            <button class="btn btn-sm" id="btn-export-svg" type="button" title="SVG画像として保存">SVG保存</button>
+            <button class="btn btn-sm" id="btn-export-png" type="button" title="高精細PNG画像として保存">PNG保存</button>
+            <button class="btn btn-sm" id="btn-export-md" type="button" title="表示中の一覧をMarkdown表でコピー">MD表コピー</button>
+            <button class="btn btn-sm" id="btn-export-csv" type="button" title="表示中の一覧をCSVダウンロード">CSV出力</button>
+          </div>
+        </div>
+
+        <div id="color-picker-panel" class="color-picker-panel" style="display:none"></div>
         <div class="radar-canvas" id="radar-canvas"></div>
       </section>
     </main>
@@ -386,8 +408,56 @@ function bindEvents(): void {
   const themeSelect = document.getElementById('theme-select') as HTMLSelectElement;
   themeSelect.addEventListener('change', () => {
     state.themeId = themeSelect.value;
+    state.liveThemeOverride = null;
     localStorage.setItem(THEME_STORAGE_KEY, state.themeId);
     renderContent();
+  });
+
+  document.getElementById('btn-toggle-picker')!.addEventListener('click', () => {
+    state.colorPickerOpen = !state.colorPickerOpen;
+    if (state.colorPickerOpen && !state.liveThemeOverride) {
+      const base = getActiveTheme();
+      state.liveThemeOverride = { ...base, ringBackgrounds: [...base.ringBackgrounds] };
+    }
+    renderContent();
+  });
+
+  document.getElementById('btn-export-svg')!.addEventListener('click', () => {
+    const svg = document.querySelector<SVGSVGElement>('#radar-canvas svg');
+    if (svg) downloadRadarSvg(svg);
+  });
+
+  document.getElementById('btn-export-png')!.addEventListener('click', async () => {
+    const svg = document.querySelector<SVGSVGElement>('#radar-canvas svg');
+    if (!svg) return;
+    const btn = document.getElementById('btn-export-png')!;
+    btn.textContent = '生成中...';
+    try {
+      await downloadRadarPng(svg, getActiveTheme().canvasBg);
+    } finally {
+      btn.textContent = 'PNG保存';
+    }
+  });
+
+  document.getElementById('btn-export-md')!.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-export-md')!;
+    const md = buildMarkdownTable(getFilteredItems(), { quadrantName, ringName, statusLabel, formatDate });
+    try {
+      await navigator.clipboard.writeText(md);
+      btn.textContent = 'コピー済み!';
+      setTimeout(() => {
+        btn.textContent = 'MD表コピー';
+      }, 1500);
+    } catch {
+      btn.textContent = 'コピー失敗';
+      setTimeout(() => {
+        btn.textContent = 'MD表コピー';
+      }, 1500);
+    }
+  });
+
+  document.getElementById('btn-export-csv')!.addEventListener('click', () => {
+    downloadCsv(getFilteredItems(), { quadrantName, ringName, statusLabel, formatDate });
   });
 
   document.getElementById('btn-refresh')!.addEventListener('click', async () => {
@@ -594,6 +664,7 @@ async function selectItem(item: TechItem): Promise<void> {
       ...item,
       description: item.summary,
       journals: [],
+      attachments: [],
     };
   } finally {
     state.detailLoading = false;
@@ -672,6 +743,29 @@ function renderDrawer(): void {
         </div>`
       : '';
 
+  const attachmentsHtml =
+    detail && detail.attachments && detail.attachments.length > 0
+      ? `
+        <div class="attachments-section">
+          <h3 style="margin:0 0 8px;font-size:0.95rem">添付ファイル・調査資料 (${detail.attachments.length})</h3>
+          ${detail.attachments
+            .map(
+              (a) => `
+              <a class="attachment-item" href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer">
+                <div>
+                  <div style="font-weight:600">${escapeHtml(a.filename)}</div>
+                  ${a.description ? `<div class="attachment-meta">${escapeHtml(a.description)}</div>` : ''}
+                </div>
+                <div class="attachment-meta" style="text-align:right;white-space:nowrap">
+                  <div>${escapeHtml(formatFileSize(a.filesize))}</div>
+                  <div>${escapeHtml(a.author || '')}</div>
+                </div>
+              </a>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
   body.innerHTML = `
     <div class="meta-grid">
       <span class="status-badge status-${item.investigationStatus}">${escapeHtml(statusLabel(item.investigationStatus))} (${escapeHtml(item.redmineStatusName)})</span>
@@ -682,6 +776,7 @@ function renderDrawer(): void {
       ${tagsHtml}
     </div>
     <div class="md-content">${renderSafeMarkup(detail?.description ?? item.summary, format)}</div>
+    ${attachmentsHtml}
     ${journalsHtml}
   `;
 
@@ -901,16 +996,35 @@ function renderContent(): void {
     });
   }
 
-  const activeThemeId = state.themeId || (state.data.customColors ? 'custom' : state.data.defaultTheme || 'default');
-  const activeTheme = resolveRadarTheme(activeThemeId, state.data.customColors);
+  const activeTheme = getActiveTheme();
 
   const themeSelect = document.getElementById('theme-select') as HTMLSelectElement;
   const themeOptions = state.data.customColors
     ? [{ id: 'custom', label: 'カスタム（設定ファイル）' }, ...RADAR_THEMES]
     : RADAR_THEMES;
+  const baseThemeId = state.themeId || (state.data.customColors ? 'custom' : state.data.defaultTheme || 'default');
   themeSelect.innerHTML = themeOptions
-    .map((t) => `<option value="${escapeHtml(t.id)}"${activeTheme.id === t.id ? ' selected' : ''}>${escapeHtml(t.label)}</option>`)
+    .map((t) => `<option value="${escapeHtml(t.id)}"${baseThemeId === t.id ? ' selected' : ''}>${escapeHtml(t.label)}</option>`)
     .join('');
+
+  // Zoom bar
+  const zoomEl = document.getElementById('zoom-controls')!;
+  if (state.zoomedQuadrantId) {
+    zoomEl.innerHTML = `
+      <span class="zoom-banner">
+        拡大表示中: <strong>${escapeHtml(quadrantName(state.zoomedQuadrantId))}</strong>
+        <button type="button" class="btn btn-sm" id="btn-reset-zoom">← 全体表示に戻る</button>
+      </span>
+    `;
+    document.getElementById('btn-reset-zoom')?.addEventListener('click', () => {
+      state.zoomedQuadrantId = null;
+      renderContent();
+    });
+  } else {
+    zoomEl.innerHTML = '<span class="muted" style="font-size:0.78rem">象限名をクリックすると1象限を拡大表示できます</span>';
+  }
+
+  renderColorPicker(activeTheme);
 
   // Sync legend dot colors with active radar theme.
   const dotInv = document.getElementById('legend-dot-investigated');
@@ -935,9 +1049,118 @@ function renderContent(): void {
     allItems: state.data.items,
     matchedIds,
     selectedId: state.selectedId,
+    zoomedQuadrantId: state.zoomedQuadrantId,
     theme: activeTheme,
     onSelect: (item) => void selectItem(item),
     onHover: showTooltip,
+    onToggleZoom: (qid) => {
+      state.zoomedQuadrantId = qid;
+      renderContent();
+    },
+  });
+}
+
+function getActiveTheme(): RadarTheme {
+  if (state.liveThemeOverride) return state.liveThemeOverride;
+  const activeThemeId =
+    state.themeId || (state.data?.customColors ? 'custom' : state.data?.defaultTheme || 'default');
+  return resolveRadarTheme(activeThemeId, state.data?.customColors);
+}
+
+function formatFileSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderColorPicker(theme: RadarTheme): void {
+  const panel = document.getElementById('color-picker-panel')!;
+  if (!state.colorPickerOpen) {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'block';
+
+  const yamlText = buildRadarColorsYaml(theme);
+  const fields: Array<{ key: string; label: string; value: string }> = [
+    { key: 'ring0', label: 'リング1 (最内)', value: theme.ringBackgrounds[0] || '#dbeafe' },
+    { key: 'ring1', label: 'リング2', value: theme.ringBackgrounds[1] || '#e2e8f0' },
+    { key: 'ring2', label: 'リング3', value: theme.ringBackgrounds[2] || '#f1f5f9' },
+    { key: 'ring3', label: 'リング4 (最外)', value: theme.ringBackgrounds[3] || '#f8fafc' },
+    { key: 'ringStroke', label: 'リング枠線', value: theme.ringStroke },
+    { key: 'axisStroke', label: '象限軸線', value: theme.axisStroke },
+    { key: 'blipLabelColor', label: '文字色', value: theme.blipLabelColor },
+    { key: 'investigatedFill', label: '調査済み (塗り)', value: theme.investigatedFill },
+    { key: 'investigatingFill', label: '調査中 (塗り)', value: theme.investigatingFill },
+    { key: 'uninvestigatedStroke', label: '未調査 (枠)', value: theme.uninvestigatedStroke },
+  ];
+
+  panel.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <strong style="font-size:0.86rem">配色カスタマイズ（リアルタイムプレビュー & config.yaml 出力）</strong>
+      <div class="toolbar-group">
+        <button type="button" class="btn btn-sm" id="btn-picker-reset">リセット</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-picker-copy">YAMLをコピー</button>
+        <button type="button" class="btn btn-sm" id="btn-picker-close">閉じる</button>
+      </div>
+    </div>
+    <div class="color-grid">
+      ${fields
+        .map(
+          (f) => `
+          <label class="color-item">
+            <span>${escapeHtml(f.label)}</span>
+            <input type="color" data-color-key="${f.key}" value="${escapeHtml(f.value)}" />
+          </label>`
+        )
+        .join('')}
+    </div>
+    <textarea class="yaml-preview" readonly aria-label="config.yaml スニペット">${escapeHtml(yamlText)}</textarea>
+  `;
+
+  panel.querySelectorAll<HTMLInputElement>('input[data-color-key]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      if (!state.liveThemeOverride) {
+        state.liveThemeOverride = { ...theme, ringBackgrounds: [...theme.ringBackgrounds] };
+      }
+      const k = inp.dataset.colorKey!;
+      const val = inp.value;
+      if (k.startsWith('ring') && k.length === 5) {
+        const idx = Number(k.slice(4));
+        state.liveThemeOverride.ringBackgrounds[idx] = val;
+      } else if (k === 'blipLabelColor') {
+        state.liveThemeOverride.blipLabelColor = val;
+        state.liveThemeOverride.ringLabelColor = val;
+        state.liveThemeOverride.quadrantLabelColor = val;
+      } else {
+        (state.liveThemeOverride as unknown as Record<string, string>)[k] = val;
+      }
+      renderContent();
+    });
+  });
+
+  document.getElementById('btn-picker-reset')?.addEventListener('click', () => {
+    state.liveThemeOverride = null;
+    renderContent();
+  });
+
+  document.getElementById('btn-picker-close')?.addEventListener('click', () => {
+    state.colorPickerOpen = false;
+    renderContent();
+  });
+
+  document.getElementById('btn-picker-copy')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-picker-copy')!;
+    try {
+      await navigator.clipboard.writeText(buildRadarColorsYaml(getActiveTheme()));
+      btn.textContent = 'コピー済み!';
+      setTimeout(() => {
+        btn.textContent = 'YAMLをコピー';
+      }, 1500);
+    } catch {
+      btn.textContent = 'コピー失敗';
+    }
   });
 }
 
