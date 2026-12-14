@@ -1,6 +1,6 @@
 import './style.css';
 import { createItem, fetchItemDetail, fetchRadar, refreshRadarCache, voteItem } from './api';
-import { buildMarkdownTable, buildRadarColorsYaml, downloadCsv, downloadRadarPng, downloadRadarSvg } from './export';
+import { buildMarkdownTable, buildRadarColorsYaml, downloadCsv, downloadRadarPng, downloadRadarSvg, downloadSkillMarkdown } from './export';
 import { detectInitialLang, getMessages, saveLang, type Lang, type Messages } from './i18n';
 import { escapeHtml, renderSafeMarkup } from './markdown';
 import { renderRadarSvg } from './radarSvg';
@@ -299,6 +299,7 @@ function buildShell(): void {
       <div class="header-actions">
         <button class="btn btn-sm" id="btn-toggle-lang" type="button" title="Switch language (JA / EN)"></button>
         <button class="btn btn-sm" id="btn-toggle-ui-theme" type="button" title="Toggle light/dark mode"></button>
+        <button class="btn btn-sm" id="btn-get-skill" type="button"></button>
         <button class="btn" id="btn-refresh" type="button"></button>
         <button class="btn btn-primary" id="btn-open-create" type="button" style="display:none"></button>
       </div>
@@ -434,6 +435,7 @@ function applyStaticTranslations(): void {
   document.getElementById('btn-toggle-lang')!.textContent = state.lang === 'ja' ? 'EN' : '日本語';
   document.getElementById('btn-toggle-ui-theme')!.textContent =
     state.uiTheme === 'dark' ? `☀ ${t.uiThemeLight}` : `🌙 ${t.uiThemeDark}`;
+  document.getElementById('btn-get-skill')!.textContent = t.getSkill;
   document.getElementById('btn-refresh')!.textContent = t.refresh;
   document.getElementById('btn-open-create')!.textContent = t.newRequest;
 
@@ -498,6 +500,10 @@ function bindEvents(): void {
     }
     applyStaticTranslations();
     renderContent();
+  });
+
+  document.getElementById('btn-get-skill')!.addEventListener('click', () => {
+    if (state.data) downloadSkillMarkdown(state.data);
   });
 
   const searchInput = document.getElementById('search-input') as HTMLInputElement;

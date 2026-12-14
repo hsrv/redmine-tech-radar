@@ -23,6 +23,7 @@ export function saveLang(lang: Lang): void {
 const dict = {
   ja: {
     refresh: '最新に更新',
+    getSkill: 'Skill取得',
     newRequest: '+ 調査リクエスト',
     searchPlaceholder: '技術名・タグ・キーワードで調査済みか確認...',
     all: 'すべて',
@@ -115,6 +116,7 @@ const dict = {
   },
   en: {
     refresh: 'Refresh',
+    getSkill: 'Get Skill',
     newRequest: '+ Request Tech',
     searchPlaceholder: 'Search tech, tags, or keywords...',
     all: 'All',
