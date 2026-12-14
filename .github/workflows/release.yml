@@ -49,7 +49,7 @@ jobs:
           cp redmine-tech-radar-windows-amd64.exe release_pkg/redmine-tech-radar.exe
           cp config.example.yaml release_pkg/
           cp README.md LICENSE release_pkg/
-          cp docs/windows-iis-deploy.md release_pkg/docs/
+          cp -r docs/* release_pkg/docs/
           (cd release_pkg && zip -r ../redmine-tech-radar-windows-amd64.zip .)
 
       - name: Create GitHub Release
