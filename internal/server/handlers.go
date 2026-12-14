@@ -25,6 +25,7 @@ func (s *Server) handleGetMeta(w http.ResponseWriter, r *http.Request) {
 	p := s.buildRadarPayload(nil)
 	writeJSON(w, http.StatusOK, model.MetaPayload{
 		Title:          p.Title,
+		Nickname:       p.Nickname,
 		AllowCreate:    p.AllowCreate,
 		TextFormatting: p.TextFormatting,
 		Quadrants:      p.Quadrants,
@@ -232,6 +233,7 @@ func (s *Server) buildRadarPayload(items []model.TechItem) model.RadarPayload {
 
 	return model.RadarPayload{
 		Title:          s.cfg.Server.Title,
+		Nickname:       s.cfg.Server.Nickname,
 		DemoMode:       s.cfg.DemoMode,
 		AllowCreate:    s.cfg.Redmine.AllowCreate,
 		AllowVote:      s.cfg.Redmine.AllowVote,

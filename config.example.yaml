@@ -7,6 +7,8 @@ server:
   listen: "127.0.0.1:8080"
   base_path: ""
   title: "IT Trend Tech Radar"
+  # Optional short nickname displayed in header, tab, exports, and Teams digest (e.g. "TechRadar")
+  nickname: ""
   # Default radar color theme: "default", "ocean", "forest", "monochrome", "dark"
   default_theme: "default"
   # Days considered as NEW / UPDATED badges

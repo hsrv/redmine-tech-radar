@@ -142,7 +142,7 @@ func BuildTeamsAdaptiveCard(cfg *config.Config, s Summary) map[string]interface{
 			"type":   "TextBlock",
 			"size":   "Large",
 			"weight": "Bolder",
-			"text":   fmt.Sprintf("%s 週次ダイジェスト（直近%d日間）", cfg.Server.Title, s.WindowDays),
+			"text":   fmt.Sprintf("%s 週次ダイジェスト（直近%d日間）", cfg.Server.DisplayTitle(), s.WindowDays),
 			"wrap":   true,
 		},
 		{

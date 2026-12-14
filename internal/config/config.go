@@ -31,11 +31,20 @@ type ServerConfig struct {
 	Listen            string             `yaml:"listen"`
 	BasePath          string             `yaml:"base_path"`
 	Title             string             `yaml:"title"`
+	Nickname          string             `yaml:"nickname"`
 	DefaultTheme      string             `yaml:"default_theme"`
 	RecentDays        int                `yaml:"recent_days"`
 	TrustedUserHeader string             `yaml:"trusted_user_header"` // e.g. "X-Remote-User" (only trusted from trusted_proxies)
 	TrustedProxies    []string           `yaml:"trusted_proxies"`
 	RadarColors       *model.RadarColors `yaml:"radar_colors"`
+}
+
+// DisplayTitle returns Nickname if configured, otherwise falls back to Title.
+func (s ServerConfig) DisplayTitle() string {
+	if n := strings.TrimSpace(s.Nickname); n != "" {
+		return n
+	}
+	return s.Title
 }
 
 type RedmineConfig struct {
@@ -171,6 +180,9 @@ func applyEnvOverrides(cfg *Config) {
 	if v := strings.TrimSpace(os.Getenv("RADAR_LISTEN")); v != "" {
 		cfg.Server.Listen = v
 	}
+	if v := strings.TrimSpace(os.Getenv("RADAR_NICKNAME")); v != "" {
+		cfg.Server.Nickname = v
+	}
 	if v := strings.TrimSpace(os.Getenv("RADAR_DEMO_MODE")); strings.EqualFold(v, "true") || v == "1" {
 		cfg.DemoMode = true
 	}
@@ -186,6 +198,7 @@ func applyDefaults(cfg *Config) {
 	if cfg.Server.Title == "" {
 		cfg.Server.Title = "IT Trend Tech Radar"
 	}
+	cfg.Server.Nickname = strings.TrimSpace(cfg.Server.Nickname)
 	if cfg.Server.DefaultTheme == "" {
 		cfg.Server.DefaultTheme = "default"
 	}

@@ -258,6 +258,7 @@ func RenderConfigYAML(info *DiscoveryInfo) string {
 	b.WriteString("  listen: \"127.0.0.1:8080\"\n")
 	b.WriteString("  base_path: \"\"\n")
 	b.WriteString("  title: \"IT Trend Tech Radar\"\n")
+	b.WriteString("  nickname: \"\"  # Optional short display name (e.g. \"TechRadar\")\n")
 	b.WriteString("  default_theme: \"default\"\n")
 	b.WriteString("  recent_days: 30\n")
 	b.WriteString("  # trusted_user_header: \"X-Remote-User\"\n")

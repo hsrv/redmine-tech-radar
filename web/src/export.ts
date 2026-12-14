@@ -233,6 +233,7 @@ export function buildRadarColorsYaml(theme: RadarTheme): string {
 }
 
 export function downloadSkillMarkdown(data: RadarPayload): void {
+  const displayName = data.nickname || data.title;
   const rm = data.redmineMeta;
   const redmineBaseUrl = (rm?.baseUrl || 'https://redmine.example.local').replace(/\/+$/, '');
   const projectId = rm?.projectId || 'tech-trends';
@@ -334,7 +335,7 @@ description: >-
   REST API using the user's personal REDMINE_API_KEY after approval.
 ---
 
-# ${data.title} — Redmine 直接投稿 Skill
+# ${displayName} — Redmine 直接投稿 Skill
 
 URL を渡すだけで技術情報を分析し、個人の Redmine API キー（環境変数 \`REDMINE_API_KEY\`）を使って **Redmine REST API へ本人名義で直接チケット起票** するための自己完結型 Skill です。
 

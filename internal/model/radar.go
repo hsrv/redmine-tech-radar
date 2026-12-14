@@ -136,6 +136,7 @@ type RedmineSkillMeta struct {
 // RadarPayload is returned by GET /api/radar.
 type RadarPayload struct {
 	Title          string            `json:"title"`
+	Nickname       string            `json:"nickname,omitempty"`
 	DemoMode       bool              `json:"demoMode"`
 	AllowCreate    bool              `json:"allowCreate"`
 	AllowVote      bool              `json:"allowVote"`
@@ -174,6 +175,7 @@ type CreateItemRequest struct {
 // MetaPayload is returned by GET /api/meta for lightweight clients and Agent Skills.
 type MetaPayload struct {
 	Title          string         `json:"title"`
+	Nickname       string         `json:"nickname,omitempty"`
 	AllowCreate    bool           `json:"allowCreate"`
 	TextFormatting string         `json:"textFormatting"`
 	Quadrants      []QuadrantMeta `json:"quadrants"`

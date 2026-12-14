@@ -645,7 +645,7 @@ function bindEvents(): void {
   const buildExportOpts = () => {
     const t = msg();
     return {
-      title: state.data?.title || 'IT Trend Tech Radar',
+      title: state.data?.nickname || state.data?.title || 'IT Trend Tech Radar',
       subtitle: state.zoomedQuadrantId ? quadrantName(state.zoomedQuadrantId) : undefined,
       theme: getActiveTheme(),
       statusLabels: {
@@ -1205,8 +1205,11 @@ function renderContent(): void {
 
   if (!state.data) return;
 
-  document.title = state.data.title;
-  document.getElementById('app-title')!.textContent = state.data.title;
+  const displayTitle = state.data.nickname || state.data.title;
+  document.title = displayTitle;
+  const titleEl = document.getElementById('app-title')!;
+  titleEl.textContent = displayTitle;
+  titleEl.title = state.data.title;
   document.getElementById('demo-badge')!.style.display = state.data.demoMode ? 'inline-block' : 'none';
   document.getElementById('btn-open-create')!.style.display = state.data.allowCreate ? 'inline-flex' : 'none';
 
