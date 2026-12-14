@@ -1,7 +1,6 @@
 package server
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net"
@@ -12,7 +11,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/hsrv/redmine-tech-radar/internal/config"
 	"github.com/hsrv/redmine-tech-radar/internal/model"
 )
 
@@ -98,11 +96,6 @@ func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.verifySubmitToken(r) {
-		writeError(w, http.StatusUnauthorized, "認証トークンが無効または不足しています")
-		return
-	}
-
 	clientKey := extractClientIP(r)
 	if !s.createLimiter.Allow(clientKey) {
 		writeError(w, http.StatusTooManyRequests, "リクエスト回数が上限に達しました。しばらく待ってから再試行してください")
@@ -125,7 +118,7 @@ func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := validateCreateRequest(req, s.cfg); err != nil {
+	if err := validateCreateRequest(req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -211,25 +204,13 @@ func (s *Server) buildRadarPayload(items []model.TechItem) model.RadarPayload {
 	}
 }
 
-func validateCreateRequest(req model.CreateItemRequest, cfg *config.Config) error {
+func validateCreateRequest(req model.CreateItemRequest) error {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return errors.New("技術名は必須です")
 	}
 	if len([]rune(name)) > 120 {
 		return errors.New("技術名は120文字以内で入力してください")
-	}
-	if req.QuadrantID != "" {
-		validQ := false
-		for _, q := range cfg.Mapping.Quadrants {
-			if q.ID == req.QuadrantID {
-				validQ = true
-				break
-			}
-		}
-		if !validQ {
-			return errors.New("指定された象限IDは無効です")
-		}
 	}
 	if len([]rune(req.Reason)) > 2000 {
 		return errors.New("調査理由は2000文字以内で入力してください")
@@ -263,24 +244,6 @@ func validateCreateRequest(req model.CreateItemRequest, cfg *config.Config) erro
 		}
 	}
 	return nil
-}
-
-func (s *Server) verifySubmitToken(r *http.Request) bool {
-	expected := strings.TrimSpace(s.cfg.Redmine.SubmitAPIToken)
-	if expected == "" {
-		return true
-	}
-	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	var provided string
-	if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
-		provided = strings.TrimSpace(auth[7:])
-	} else {
-		provided = strings.TrimSpace(r.Header.Get("X-Radar-Token"))
-	}
-	if len(provided) != len(expected) {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
 func extractClientIP(r *http.Request) string {

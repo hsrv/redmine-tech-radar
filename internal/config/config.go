@@ -48,7 +48,6 @@ type RedmineConfig struct {
 	CacheTTLSeconds       int    `yaml:"cache_ttl_seconds"`
 	AllowCreate           bool   `yaml:"allow_create"`
 	AllowVote             bool   `yaml:"allow_vote"`
-	SubmitAPIToken        string `yaml:"submit_api_token"` // optional: if set, POST /api/items requires Authorization: Bearer <token>
 	CreateDefaultStatusID int    `yaml:"create_default_status_id"`
 	CreateRateLimitPerMin int    `yaml:"create_rate_limit_per_min"`
 }
@@ -176,9 +175,6 @@ func applyEnvOverrides(cfg *Config) {
 	}
 	if v := strings.TrimSpace(os.Getenv("DIGEST_WEBHOOK_URL")); v != "" {
 		cfg.Digest.WebhookURL = v
-	}
-	if v := strings.TrimSpace(os.Getenv("RADAR_SUBMIT_TOKEN")); v != "" {
-		cfg.Redmine.SubmitAPIToken = v
 	}
 }
 

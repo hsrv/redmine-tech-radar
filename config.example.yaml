@@ -43,8 +43,6 @@ redmine:
   allow_create: true
   # Set false if your Redmine Bot role does not have "Edit issues" permission
   allow_vote: true
-  # Optional API token to protect POST /api/items (or pass via RADAR_SUBMIT_TOKEN env var).
-  # submit_api_token: ""
   create_default_status_id: 1
   create_rate_limit_per_min: 10
 

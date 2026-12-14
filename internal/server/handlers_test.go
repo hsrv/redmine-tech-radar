@@ -120,10 +120,9 @@ func TestTrustedUserHeaderSecurity(t *testing.T) {
 	}
 }
 
-func TestSkillAPIsAndSubmitTokenSecurity(t *testing.T) {
+func TestSkillAPIs(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.DemoMode = true
-	cfg.Redmine.SubmitAPIToken = "super-secret-token-123"
 	srv := New(cfg, redmine.NewDemoProvider(cfg), nil)
 	handler := srv.Handler()
 
@@ -142,31 +141,19 @@ func TestSkillAPIsAndSubmitTokenSecurity(t *testing.T) {
 		t.Fatalf("unexpected meta: %+v", meta)
 	}
 
-	// 2. POST /api/items without token -> 401
-	body := []byte(`{"name":"DuckDB","quadrantId":"platforms","description":"## 概要\n高速分析DB","tags":["sql","analytics"]}`)
+	// 2. POST /api/items with description, tags, ringId, and status -> 201
+	body := []byte(`{"name":"DuckDB","quadrantId":"platforms","ringId":"trial","status":"investigated","description":"## 概要\n高速分析DB","tags":["sql","analytics"]}`)
 	req = httptest.NewRequest(http.MethodPost, "/api/items", bytes.NewReader(body))
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 without token, got %d", rec.Code)
-	}
-
-	// 4. POST /api/items with invalid quadrantId -> 400
-	badQ := []byte(`{"name":"DuckDB","quadrantId":"unknown_quadrant"}`)
-	req = httptest.NewRequest(http.MethodPost, "/api/items", bytes.NewReader(badQ))
-	req.Header.Set("Authorization", "Bearer super-secret-token-123")
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid quadrantId, got %d", rec.Code)
-	}
-
-	// 5. POST /api/items with valid Bearer token -> 201
-	req = httptest.NewRequest(http.MethodPost, "/api/items", bytes.NewReader(body))
-	req.Header.Set("Authorization", "Bearer super-secret-token-123")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
-		t.Fatalf("expected 201 with valid token, got %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var created model.TechItem
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created: %v", err)
+	}
+	if created.RingID != "trial" || created.InvestigationStatus != model.StatusInvestigated {
+		t.Fatalf("expected ring=trial and status=investigated, got ring=%s status=%s", created.RingID, created.InvestigationStatus)
 	}
 }

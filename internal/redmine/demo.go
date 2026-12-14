@@ -294,7 +294,20 @@ func (d *DemoProvider) CreateItem(_ context.Context, req model.CreateItemRequest
 	if quadrantID == "" {
 		quadrantID = d.cfg.Mapping.Quadrants[0].ID
 	}
-	outerRing := d.cfg.Mapping.Rings[len(d.cfg.Mapping.Rings)-1].ID
+	ringID := req.RingID
+	if ringID == "" {
+		ringID = d.cfg.Mapping.Rings[len(d.cfg.Mapping.Rings)-1].ID
+	}
+	invStatus := model.StatusUninvestigated
+	redmineStatus := "新規"
+	switch strings.ToLower(strings.TrimSpace(req.Status)) {
+	case "investigated":
+		invStatus = model.StatusInvestigated
+		redmineStatus = "完了"
+	case "investigating":
+		invStatus = model.StatusInvestigating
+		redmineStatus = "進行中"
+	}
 	desc := buildRequestDescription(req, d.cfg.Redmine.TextFormatting)
 
 	detail := model.TechItemDetail{
@@ -303,9 +316,9 @@ func (d *DemoProvider) CreateItem(_ context.Context, req model.CreateItemRequest
 			Name:                strings.TrimSpace(req.Name),
 			Summary:             extractSummary(desc),
 			QuadrantID:          quadrantID,
-			RingID:              outerRing,
-			InvestigationStatus: model.StatusUninvestigated,
-			RedmineStatusName:   "新規",
+			RingID:              ringID,
+			InvestigationStatus: invStatus,
+			RedmineStatusName:   redmineStatus,
 			Tags:                req.Tags,
 			Movement:            model.MovementNew,
 			Votes:               1,

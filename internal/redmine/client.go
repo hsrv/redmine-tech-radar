@@ -174,8 +174,9 @@ func (c *Client) CreateItem(ctx context.Context, req model.CreateItemRequest) (*
 	if c.cfg.Redmine.TrackerID > 0 {
 		issueBody["tracker_id"] = c.cfg.Redmine.TrackerID
 	}
-	if c.cfg.Redmine.CreateDefaultStatusID > 0 {
-		issueBody["status_id"] = c.cfg.Redmine.CreateDefaultStatusID
+	statusID := resolveStatusIDForCreate(c.cfg, req.Status)
+	if statusID > 0 {
+		issueBody["status_id"] = statusID
 	}
 
 	var customFields []map[string]interface{}
@@ -187,12 +188,14 @@ func (c *Client) CreateItem(ctx context.Context, req model.CreateItemRequest) (*
 			})
 		}
 	}
-	// Place newly requested items in the outermost ring by default if ring_field_id is configured.
 	if c.cfg.Mapping.RingFieldID > 0 && len(c.cfg.Mapping.Rings) > 0 {
-		outermost := c.cfg.Mapping.Rings[len(c.cfg.Mapping.Rings)-1]
+		ringVal := findRingRedmineValue(c.cfg, req.RingID)
+		if ringVal == "" {
+			ringVal = c.cfg.Mapping.Rings[len(c.cfg.Mapping.Rings)-1].RedmineValue
+		}
 		customFields = append(customFields, map[string]interface{}{
 			"id":    c.cfg.Mapping.RingFieldID,
-			"value": outermost.RedmineValue,
+			"value": ringVal,
 		})
 	}
 	if len(req.Tags) > 0 && c.cfg.Mapping.TagsFieldID > 0 {
@@ -379,4 +382,37 @@ func buildRequestDescription(req model.CreateItemRequest, format string) string 
 	}
 	b.WriteString("- 起票元: Redmine Tech Radar\n")
 	return b.String()
+}
+
+func resolveStatusIDForCreate(cfg *config.Config, status string) int {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "investigated":
+		if len(cfg.Mapping.Statuses.Investigated.RedmineStatusIDs) > 0 {
+			return cfg.Mapping.Statuses.Investigated.RedmineStatusIDs[0]
+		}
+	case "investigating":
+		if len(cfg.Mapping.Statuses.Investigating.RedmineStatusIDs) > 0 {
+			return cfg.Mapping.Statuses.Investigating.RedmineStatusIDs[0]
+		}
+	case "uninvestigated":
+		if len(cfg.Mapping.Statuses.Uninvestigated.RedmineStatusIDs) > 0 {
+			return cfg.Mapping.Statuses.Uninvestigated.RedmineStatusIDs[0]
+		}
+	}
+	return cfg.Redmine.CreateDefaultStatusID
+}
+
+func findRingRedmineValue(cfg *config.Config, ringID string) string {
+	if strings.TrimSpace(ringID) == "" {
+		return ""
+	}
+	for _, r := range cfg.Mapping.Rings {
+		if strings.EqualFold(r.ID, ringID) || strings.EqualFold(r.Name, ringID) {
+			if r.RedmineValue != "" {
+				return r.RedmineValue
+			}
+			return r.Name
+		}
+	}
+	return ""
 }

@@ -144,6 +144,8 @@ type VoteResponse struct {
 type CreateItemRequest struct {
 	Name         string   `json:"name"`
 	QuadrantID   string   `json:"quadrantId"`
+	RingID       string   `json:"ringId,omitempty"`
+	Status       string   `json:"status,omitempty"`
 	Reason       string   `json:"reason"`
 	Description  string   `json:"description,omitempty"`
 	Tags         []string `json:"tags,omitempty"`
