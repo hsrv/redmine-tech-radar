@@ -70,6 +70,7 @@ Windowsサービス化や **IISリバースプロキシ＋Windows認証** の設
 
 - [REQUIREMENTS.md](REQUIREMENTS.md) — 要件定義書
 - [DESIGN.md](DESIGN.md) — 詳細設計書（ディレクトリ構成・設定スキーマ・API仕様）
+- [docs/redmine-setup-guide.md](docs/redmine-setup-guide.md) — Redmine プロジェクト作成・セットアップ例
 - [docs/windows-iis-deploy.md](docs/windows-iis-deploy.md) — Windows / IIS 社内公開ガイド
 
 ---
