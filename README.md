@@ -20,14 +20,15 @@ Redmineで管理しているITトレンド・技術調査チケットを、社�
    - 調査済み率のプログレスバーと直近更新件数を表示
    - キーワード検索、調査状況・象限・リング・横断タグ（`#タグ`）での絞り込み、更新日順／投票数順ソートに対応
    - **URL共有（ディープリンク）**: 選択中の技術や検索条件をURLに反映し、詳細パネルの「URLコピー」からチャット等へ即共有可能
-3. **調査結果・添付資料の詳細閲覧（Markdown / Textile 両対応）＆「気になる (+1)」投票**
-   - Redmineチケット本文（**Markdown / Textile 自動判別**または設定固定・XSSサニタイズ済み）、**添付ファイル（調査資料・PDF・図表）**、調査コメント（ジャーナル）を閲覧可能
+3. **調査結果・添付資料・関連チケットの詳細閲覧（Markdown / Textile 両対応）＆「気になる (+1)」投票**
+   - Redmineチケット本文（**Markdown / Textile 自動判別**または設定固定・XSSサニタイズ済み）、**添付ファイル（調査資料・PDF・図表）**、**関連チケット（`relations`：レーダー内技術はそのまま詳細遷移、外部チケットはRedmineリンク）**、調査コメント（ジャーナル）を閲覧可能
    - 未調査・関心のある技術に「+1 気になる」投票して調査の優先度付けに活用可能（`allow_vote` で無効化可）
 4. **重複チェック付き「調査リクエスト」起票（IIS認証ユーザー自動反映対応）**
    - 検索して未登録の技術があれば、画面から新規チケットを起票可能
    - 入力中に既存技術との類似・重複候補をリアルタイム提示して二重起票を防止
    - IISリバースプロキシの認証ヘッダー連携（信頼プロキシIP限定）でリクエスト者名を自動入力可能
-5. **運用・通知・配布サポート**
+5. **運用・導入・通知・配布サポート**
+   - **`config.yaml` 自動生成コマンド**：`.\redmine-tech-radar.exe -discover-redmine -redmine-url https://redmine.example.local -project tech-trends -out config.yaml`
    - 設定診断コマンド：`.\redmine-tech-radar.exe -config .\config.yaml -check-config`
    - **週次ダイジェスト通知 CLI（Microsoft Teams Adaptive Card）**：`.\redmine-tech-radar.exe -config .\config.yaml -notify-digest`（`-dry-run` で送信前プレビュー可）
    - GitHub Actions による自動テスト＆タグ（`v*`）プッシュ時の Windows `.exe` / ZIP 自動リリース

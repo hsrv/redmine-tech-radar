@@ -26,7 +26,16 @@ func main() {
 	checkConfig := flag.Bool("check-config", false, "Validate configuration and test Redmine connectivity, then exit")
 	notifyDigest := flag.Bool("notify-digest", false, "Send weekly digest notification to Microsoft Teams Webhook and exit")
 	dryRun := flag.Bool("dry-run", false, "Used with -notify-digest to print Teams Adaptive Card JSON without sending")
+	discoverRedmine := flag.Bool("discover-redmine", false, "Inspect Redmine metadata and generate a config.yaml template")
+	redmineURLFlag := flag.String("redmine-url", "", "Redmine base URL for -discover-redmine (or REDMINE_BASE_URL env)")
+	projectFlag := flag.String("project", "", "Redmine project identifier for -discover-redmine (or REDMINE_PROJECT_ID env)")
+	outFile := flag.String("out", "", "Output file path for -discover-redmine (prints to stdout if empty)")
 	flag.Parse()
+
+	if *discoverRedmine {
+		runDiscoverRedmine(*demoMode, *redmineURLFlag, *projectFlag, *outFile)
+		return
+	}
 
 	if *demoMode {
 		_ = os.Setenv("RADAR_DEMO_MODE", "true")
@@ -147,4 +156,37 @@ func runNotifyDigest(cfg *config.Config, provider redmine.Provider, dryRun bool)
 	}
 	log.Printf("Weekly digest sent to Microsoft Teams (investigated=%d, topVoted=%d, newlyAdded=%d)",
 		len(summary.NewlyInvestigated), len(summary.TopVotedUninvestigated), len(summary.NewlyAdded))
+}
+
+func runDiscoverRedmine(demo bool, baseURL, projectID, outPath string) {
+	var info *redmine.DiscoveryInfo
+	if demo {
+		info = redmine.DemoDiscoveryInfo()
+	} else {
+		if baseURL == "" {
+			baseURL = os.Getenv("REDMINE_BASE_URL")
+		}
+		if projectID == "" {
+			projectID = os.Getenv("REDMINE_PROJECT_ID")
+		}
+		apiKey := os.Getenv("REDMINE_API_KEY")
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+
+		var err error
+		info, err = redmine.Discover(ctx, baseURL, apiKey, projectID)
+		if err != nil {
+			log.Fatalf("discover-redmine failed: %v", err)
+		}
+	}
+
+	rendered := redmine.RenderConfigYAML(info)
+	if outPath != "" {
+		if err := os.WriteFile(outPath, []byte(rendered), 0600); err != nil {
+			log.Fatalf("failed to write %s: %v", outPath, err)
+		}
+		fmt.Printf("Generated configuration template at %s\n", outPath)
+		return
+	}
+	fmt.Print(rendered)
 }

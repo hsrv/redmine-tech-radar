@@ -82,6 +82,13 @@ type redmineAttachment struct {
 	CreatedOn   string      `json:"created_on"`
 }
 
+type redmineRelation struct {
+	ID           int    `json:"id"`
+	IssueID      int    `json:"issue_id"`
+	IssueToID    int    `json:"issue_to_id"`
+	RelationType string `json:"relation_type"`
+}
+
 type redmineIssue struct {
 	ID           int                  `json:"id"`
 	Project      redmineRef           `json:"project"`
@@ -97,6 +104,7 @@ type redmineIssue struct {
 	CustomFields []redmineCustomField `json:"custom_fields"`
 	Journals     []redmineJournal     `json:"journals"`
 	Attachments  []redmineAttachment  `json:"attachments"`
+	Relations    []redmineRelation    `json:"relations"`
 }
 
 func (c *Client) ListItems(ctx context.Context) ([]model.TechItem, error) {
@@ -140,7 +148,7 @@ func (c *Client) GetItemDetail(ctx context.Context, id int) (*model.TechItemDeta
 	if id <= 0 {
 		return nil, fmt.Errorf("invalid issue id")
 	}
-	endpoint := fmt.Sprintf("%s/issues/%d.json?include=journals,attachments", c.cfg.Redmine.BaseURL, id)
+	endpoint := fmt.Sprintf("%s/issues/%d.json?include=journals,attachments,relations", c.cfg.Redmine.BaseURL, id)
 	var resp issueDetailResponse
 	if err := c.doJSON(ctx, http.MethodGet, endpoint, nil, &resp); err != nil {
 		return nil, fmt.Errorf("fetch issue %d: %w", id, err)

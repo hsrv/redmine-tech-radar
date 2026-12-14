@@ -835,6 +835,7 @@ async function selectItem(item: TechItem): Promise<void> {
       description: item.summary,
       journals: [],
       attachments: [],
+      relations: [],
     };
   } finally {
     state.detailLoading = false;
@@ -937,6 +938,40 @@ function renderDrawer(): void {
         </div>`
       : '';
 
+  const relationsHtml =
+    detail && detail.relations && detail.relations.length > 0
+      ? `
+        <div class="attachments-section">
+          <h3 style="margin:0 0 8px;font-size:0.95rem">${escapeHtml(t.relationsTitle(detail.relations.length))}</h3>
+          ${detail.relations
+            .map((rel) => {
+              const titleText = rel.name ? `#${rel.id} ${rel.name}` : `#${rel.id}`;
+              if (rel.inRadar) {
+                return `
+                  <button type="button" class="attachment-item" style="width:100%;text-align:left;cursor:pointer" data-rel-radar-id="${rel.id}">
+                    <div>
+                      <div style="font-weight:600">${escapeHtml(titleText)}</div>
+                      <div class="attachment-meta">${escapeHtml(rel.relationType || 'relates')} · ${escapeHtml(t.relationInRadar)}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;align-items:center">
+                      ${rel.ringId ? `<span class="ring-pill">${escapeHtml(ringName(rel.ringId))}</span>` : ''}
+                      ${rel.investigationStatus ? `<span class="status-badge status-${rel.investigationStatus}">${escapeHtml(statusLabel(rel.investigationStatus))}</span>` : ''}
+                    </div>
+                  </button>`;
+              }
+              return `
+                <a class="attachment-item" href="${escapeHtml(rel.redmineUrl)}" target="_blank" rel="noopener noreferrer">
+                  <div>
+                    <div style="font-weight:600">${escapeHtml(titleText)}</div>
+                    <div class="attachment-meta">${escapeHtml(rel.relationType || 'relates')} · ${escapeHtml(t.relationExternal)}</div>
+                  </div>
+                  <span class="attachment-meta">↗</span>
+                </a>`;
+            })
+            .join('')}
+        </div>`
+      : '';
+
   body.innerHTML = `
     <div class="meta-grid">
       <span class="status-badge status-${item.investigationStatus}">${escapeHtml(statusLabel(item.investigationStatus))} (${escapeHtml(item.redmineStatusName)})</span>
@@ -948,6 +983,7 @@ function renderDrawer(): void {
     </div>
     <div class="md-content">${renderSafeMarkup(detail?.description ?? item.summary, format)}</div>
     ${attachmentsHtml}
+    ${relationsHtml}
     ${journalsHtml}
   `;
 
@@ -955,6 +991,14 @@ function renderDrawer(): void {
     btn.addEventListener('click', () => {
       state.tagFilter = btn.dataset.drawerTag ?? 'all';
       closeDrawer();
+    });
+  });
+
+  body.querySelectorAll<HTMLButtonElement>('[data-rel-radar-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = Number(btn.dataset.relRadarId);
+      const targetItem = state.data?.items.find((i) => i.id === targetId);
+      if (targetItem) void selectItem(targetItem);
     });
   });
 }

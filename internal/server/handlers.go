@@ -54,6 +54,26 @@ func (s *Server) handleGetItemDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "チケット詳細を取得できませんでした")
 		return
 	}
+
+	// Enrich related issues with radar metadata when they exist in the current radar cache.
+	if len(detail.Relations) > 0 {
+		if cached, ok := s.radarCache.Get(); ok {
+			byID := make(map[int]model.TechItem, len(cached.Items))
+			for _, it := range cached.Items {
+				byID[it.ID] = it
+			}
+			for i := range detail.Relations {
+				if match, found := byID[detail.Relations[i].ID]; found {
+					detail.Relations[i].InRadar = true
+					detail.Relations[i].Name = match.Name
+					detail.Relations[i].RingID = match.RingID
+					detail.Relations[i].InvestigationStatus = match.InvestigationStatus
+					detail.Relations[i].RedmineURL = match.RedmineURL
+				}
+			}
+		}
+	}
+
 	writeJSON(w, http.StatusOK, detail)
 }
 

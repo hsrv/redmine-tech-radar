@@ -50,6 +50,10 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 				{ID: 501, Filename: "go-single-binary-benchmark.pdf", Filesize: 428512, ContentType: "application/pdf", Description: "メモリ・起動速度ベンチマーク資料", Author: "鈴木", CreatedOn: now.Add(-24 * time.Hour), URL: "https://redmine.example.local/attachments/501"},
 				{ID: 502, Filename: "iis-reverse-proxy-arch.png", Filesize: 184320, ContentType: "image/png", Description: "社内公開構成図", Author: "佐藤", CreatedOn: now.Add(-36 * time.Hour), URL: "https://redmine.example.local/attachments/502"},
 			},
+			Relations: []model.RelatedItem{
+				{ID: 104, RelationType: "relates", RedmineURL: "https://redmine.example.local/issues/104"},
+				{ID: 999, RelationType: "relates", Name: "PoC: 社内ツール基盤移行", RedmineURL: "https://redmine.example.local/issues/999"},
+			},
 		},
 		{
 			TechItem: model.TechItem{
@@ -178,6 +182,9 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 			Description: "## 調査目的\nRedmineや社内ドキュメントをAIエージェントから安全に参照する仕組みとして評価中。\n\n### 確認中のリスク\n- 権限昇格防止・読み取り専用スコープ設計\n- 社内閉域網での利用可否",
 			Author:      "吉田",
 			AssignedTo:  "吉田",
+			Relations: []model.RelatedItem{
+				{ID: 109, RelationType: "relates", RedmineURL: "https://redmine.example.local/issues/109"},
+			},
 		},
 		{
 			TechItem: model.TechItem{

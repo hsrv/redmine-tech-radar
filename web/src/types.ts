@@ -68,12 +68,23 @@ export interface Attachment {
   url: string;
 }
 
+export interface RelatedItem {
+  id: number;
+  relationType: string;
+  name?: string;
+  ringId?: string;
+  investigationStatus?: InvestigationStatus;
+  inRadar: boolean;
+  redmineUrl: string;
+}
+
 export interface TechItemDetail extends TechItem {
   description: string;
   author?: string;
   assignedTo?: string;
   journals: Journal[];
   attachments: Attachment[];
+  relations: RelatedItem[];
 }
 
 export interface RadarPayload {
