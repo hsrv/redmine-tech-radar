@@ -1,0 +1,266 @@
+package redmine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hsrv/redmine-tech-radar/internal/config"
+	"github.com/hsrv/redmine-tech-radar/internal/model"
+)
+
+// Provider abstracts Redmine operations so demo mode and tests can swap implementations.
+type Provider interface {
+	ListItems(ctx context.Context) ([]model.TechItem, error)
+	GetItemDetail(ctx context.Context, id int) (*model.TechItemDetail, error)
+	CreateItem(ctx context.Context, req model.CreateItemRequest) (*model.TechItem, error)
+}
+
+// Client communicates with a configured Redmine instance over REST API.
+type Client struct {
+	cfg        *config.Config
+	httpClient *http.Client
+}
+
+func NewClient(cfg *config.Config) *Client {
+	return &Client{
+		cfg: cfg,
+		httpClient: &http.Client{
+			Timeout: time.Duration(cfg.Redmine.TimeoutSeconds) * time.Second,
+			// Prevent following redirects to arbitrary hosts (SSRF hardening).
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+	}
+}
+
+type issuesResponse struct {
+	Issues     []redmineIssue `json:"issues"`
+	TotalCount int            `json:"total_count"`
+	Offset     int            `json:"offset"`
+	Limit      int            `json:"limit"`
+}
+
+type issueDetailResponse struct {
+	Issue redmineIssue `json:"issue"`
+}
+
+type redmineRef struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+type redmineCustomField struct {
+	ID    int         `json:"id"`
+	Name  string      `json:"name"`
+	Value interface{} `json:"value"`
+}
+
+type redmineJournal struct {
+	ID        int        `json:"id"`
+	User      redmineRef `json:"user"`
+	Notes     string     `json:"notes"`
+	CreatedOn string     `json:"created_on"`
+}
+
+type redmineIssue struct {
+	ID           int                  `json:"id"`
+	Project      redmineRef           `json:"project"`
+	Tracker      redmineRef           `json:"tracker"`
+	Status       redmineRef           `json:"status"`
+	Category     *redmineRef          `json:"category,omitempty"`
+	Author       *redmineRef          `json:"author,omitempty"`
+	AssignedTo   *redmineRef          `json:"assigned_to,omitempty"`
+	Subject      string               `json:"subject"`
+	Description  string               `json:"description"`
+	UpdatedOn    string               `json:"updated_on"`
+	CustomFields []redmineCustomField `json:"custom_fields"`
+	Journals     []redmineJournal     `json:"journals"`
+}
+
+func (c *Client) ListItems(ctx context.Context) ([]model.TechItem, error) {
+	const pageLimit = 100
+	const maxItems = 1000
+
+	var items []model.TechItem
+	offset := 0
+
+	for offset < maxItems {
+		q := url.Values{}
+		q.Set("project_id", c.cfg.Redmine.ProjectID)
+		q.Set("status_id", "*")
+		q.Set("limit", strconv.Itoa(pageLimit))
+		q.Set("offset", strconv.Itoa(offset))
+		q.Set("sort", "updated_on:desc")
+		if c.cfg.Redmine.TrackerID > 0 {
+			q.Set("tracker_id", strconv.Itoa(c.cfg.Redmine.TrackerID))
+		}
+
+		endpoint := fmt.Sprintf("%s/issues.json?%s", c.cfg.Redmine.BaseURL, q.Encode())
+		var resp issuesResponse
+		if err := c.doJSON(ctx, http.MethodGet, endpoint, nil, &resp); err != nil {
+			return nil, fmt.Errorf("fetch issues from redmine: %w", err)
+		}
+
+		for _, iss := range resp.Issues {
+			items = append(items, mapIssueToItem(c.cfg, iss))
+		}
+
+		offset += len(resp.Issues)
+		if len(resp.Issues) == 0 || offset >= resp.TotalCount {
+			break
+		}
+	}
+
+	return items, nil
+}
+
+func (c *Client) GetItemDetail(ctx context.Context, id int) (*model.TechItemDetail, error) {
+	if id <= 0 {
+		return nil, fmt.Errorf("invalid issue id")
+	}
+	endpoint := fmt.Sprintf("%s/issues/%d.json?include=journals", c.cfg.Redmine.BaseURL, id)
+	var resp issueDetailResponse
+	if err := c.doJSON(ctx, http.MethodGet, endpoint, nil, &resp); err != nil {
+		return nil, fmt.Errorf("fetch issue %d: %w", id, err)
+	}
+
+	// Ensure the issue belongs to the configured project (prevent IDOR across projects).
+	if !projectMatches(c.cfg.Redmine.ProjectID, resp.Issue.Project) {
+		return nil, fmt.Errorf("issue %d does not belong to configured project", id)
+	}
+
+	detail := mapIssueToDetail(c.cfg, resp.Issue)
+	return &detail, nil
+}
+
+func (c *Client) CreateItem(ctx context.Context, req model.CreateItemRequest) (*model.TechItem, error) {
+	desc := buildRequestDescription(req)
+
+	issueBody := map[string]interface{}{
+		"project_id":  c.cfg.Redmine.ProjectID,
+		"subject":     strings.TrimSpace(req.Name),
+		"description": desc,
+	}
+	if c.cfg.Redmine.TrackerID > 0 {
+		issueBody["tracker_id"] = c.cfg.Redmine.TrackerID
+	}
+	if c.cfg.Redmine.CreateDefaultStatusID > 0 {
+		issueBody["status_id"] = c.cfg.Redmine.CreateDefaultStatusID
+	}
+
+	var customFields []map[string]interface{}
+	if req.QuadrantID != "" && c.cfg.Mapping.QuadrantSource == "custom_field" && c.cfg.Mapping.QuadrantFieldID > 0 {
+		if qVal := findQuadrantRedmineValue(c.cfg, req.QuadrantID); qVal != "" {
+			customFields = append(customFields, map[string]interface{}{
+				"id":    c.cfg.Mapping.QuadrantFieldID,
+				"value": qVal,
+			})
+		}
+	}
+	// Place newly requested items in the outermost ring by default if ring_field_id is configured.
+	if c.cfg.Mapping.RingFieldID > 0 && len(c.cfg.Mapping.Rings) > 0 {
+		outermost := c.cfg.Mapping.Rings[len(c.cfg.Mapping.Rings)-1]
+		customFields = append(customFields, map[string]interface{}{
+			"id":    c.cfg.Mapping.RingFieldID,
+			"value": outermost.RedmineValue,
+		})
+	}
+	if len(customFields) > 0 {
+		issueBody["custom_fields"] = customFields
+	}
+
+	payload := map[string]interface{}{"issue": issueBody}
+	endpoint := fmt.Sprintf("%s/issues.json", c.cfg.Redmine.BaseURL)
+	var resp issueDetailResponse
+	if err := c.doJSON(ctx, http.MethodPost, endpoint, payload, &resp); err != nil {
+		return nil, fmt.Errorf("create issue in redmine: %w", err)
+	}
+
+	item := mapIssueToItem(c.cfg, resp.Issue)
+	return &item, nil
+}
+
+func (c *Client) doJSON(ctx context.Context, method, endpoint string, body interface{}, out interface{}) error {
+	var bodyReader io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		bodyReader = bytes.NewReader(encoded)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Redmine-API-Key", c.cfg.Redmine.APIKey)
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	// Cap response size to 10MB for safety.
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
+	if err != nil {
+		return err
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("redmine returned status %d", resp.StatusCode)
+	}
+
+	if out != nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return fmt.Errorf("decode redmine json: %w", err)
+		}
+	}
+	return nil
+}
+
+func projectMatches(configured string, proj redmineRef) bool {
+	if configured == "" {
+		return true
+	}
+	if id, err := strconv.Atoi(configured); err == nil {
+		return proj.ID == id
+	}
+	// If configured as identifier string, Redmine issue JSON only gives numeric ID and Name,
+	// so we allow it unless numeric ID mismatches.
+	return true
+}
+
+func buildRequestDescription(req model.CreateItemRequest) string {
+	var b strings.Builder
+	b.WriteString("## 調査リクエスト\n\n")
+	if reason := strings.TrimSpace(req.Reason); reason != "" {
+		b.WriteString("### 調査したい理由・背景\n")
+		b.WriteString(reason)
+		b.WriteString("\n\n")
+	}
+	if ref := strings.TrimSpace(req.ReferenceURL); ref != "" {
+		b.WriteString("### 参考URL\n")
+		b.WriteString(ref)
+		b.WriteString("\n\n")
+	}
+	if requester := strings.TrimSpace(req.Requester); requester != "" {
+		b.WriteString(fmt.Sprintf("- リクエスト者: %s\n", requester))
+	}
+	b.WriteString("- 起票元: Redmine Tech Radar\n")
+	return b.String()
+}

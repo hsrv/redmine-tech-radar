@@ -1,0 +1,173 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hsrv/redmine-tech-radar/internal/model"
+)
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status":   "ok",
+		"demoMode": s.cfg.DemoMode,
+	})
+}
+
+func (s *Server) handleGetRadar(w http.ResponseWriter, r *http.Request) {
+	if cached, ok := s.radarCache.Get(); ok {
+		writeJSON(w, http.StatusOK, cached)
+		return
+	}
+
+	items, err := s.provider.ListItems(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "Redmineからデータ取得に失敗しました")
+		return
+	}
+
+	payload := s.buildRadarPayload(items)
+	s.radarCache.Set(payload)
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func (s *Server) handleGetItemDetail(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "不正なチケットIDです")
+		return
+	}
+
+	detail, err := s.provider.GetItemDetail(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "チケット詳細を取得できませんでした")
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.Redmine.AllowCreate {
+		writeError(w, http.StatusForbidden, "このサーバーでは調査リクエスト起票は無効化されています")
+		return
+	}
+
+	clientKey := extractClientIP(r)
+	if !s.createLimiter.Allow(clientKey) {
+		writeError(w, http.StatusTooManyRequests, "リクエスト回数が上限に達しました。しばらく待ってから再試行してください")
+		return
+	}
+
+	// Limit request body to 64KB to prevent abuse.
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	var req model.CreateItemRequest
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "リクエスト形式が不正です")
+		return
+	}
+
+	if err := validateCreateRequest(req, s.cfg); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	created, err := s.provider.CreateItem(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "Redmineへのチケット起票に失敗しました")
+		return
+	}
+
+	s.radarCache.Invalidate()
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
+	s.radarCache.Invalidate()
+	writeJSON(w, http.StatusOK, map[string]string{"status": "refreshed"})
+}
+
+func (s *Server) buildRadarPayload(items []model.TechItem) model.RadarPayload {
+	quadrants := make([]model.QuadrantMeta, 0, len(s.cfg.Mapping.Quadrants))
+	for _, q := range s.cfg.Mapping.Quadrants {
+		quadrants = append(quadrants, model.QuadrantMeta{ID: q.ID, Name: q.Name})
+	}
+	rings := make([]model.RingMeta, 0, len(s.cfg.Mapping.Rings))
+	for _, r := range s.cfg.Mapping.Rings {
+		rings = append(rings, model.RingMeta{ID: r.ID, Name: r.Name, Description: r.Description})
+	}
+	statuses := []model.StatusMeta{
+		{ID: model.StatusInvestigated, Label: s.cfg.Mapping.Statuses.Investigated.Label},
+		{ID: model.StatusInvestigating, Label: s.cfg.Mapping.Statuses.Investigating.Label},
+		{ID: model.StatusUninvestigated, Label: s.cfg.Mapping.Statuses.Uninvestigated.Label},
+	}
+
+	if items == nil {
+		items = []model.TechItem{}
+	}
+
+	return model.RadarPayload{
+		Title:       s.cfg.Server.Title,
+		DemoMode:    s.cfg.DemoMode,
+		AllowCreate: s.cfg.Redmine.AllowCreate,
+		FetchedAt:   time.Now(),
+		Quadrants:   quadrants,
+		Rings:       rings,
+		Statuses:    statuses,
+		Items:       items,
+	}
+}
+
+func validateCreateRequest(req model.CreateItemRequest, cfg interface{ Validate() error }) error {
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return errors.New("技術名は必須です")
+	}
+	if len([]rune(name)) > 120 {
+		return errors.New("技術名は120文字以内で入力してください")
+	}
+	if len([]rune(req.Reason)) > 2000 {
+		return errors.New("調査理由は2000文字以内で入力してください")
+	}
+	if len([]rune(req.Requester)) > 60 {
+		return errors.New("リクエスト者名は60文字以内で入力してください")
+	}
+	if ref := strings.TrimSpace(req.ReferenceURL); ref != "" {
+		if len(ref) > 500 {
+			return errors.New("参考URLが長すぎます")
+		}
+		u, err := url.Parse(ref)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return errors.New("参考URLは http:// または https:// で始まる有効なURLを指定してください")
+		}
+	}
+	return nil
+}
+
+func extractClientIP(r *http.Request) string {
+	// Only trust RemoteAddr by default so clients cannot spoof X-Forwarded-For to bypass rate limits.
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func writeJSON(w http.ResponseWriter, status int, v interface{}) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}

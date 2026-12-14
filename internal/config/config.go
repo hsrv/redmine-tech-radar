@@ -1,0 +1,216 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	Server   ServerConfig  `yaml:"server"`
+	DemoMode bool          `yaml:"demo_mode"`
+	Redmine  RedmineConfig `yaml:"redmine"`
+	Mapping  MappingConfig `yaml:"mapping"`
+}
+
+type ServerConfig struct {
+	Listen   string `yaml:"listen"`
+	BasePath string `yaml:"base_path"`
+	Title    string `yaml:"title"`
+}
+
+type RedmineConfig struct {
+	BaseURL               string `yaml:"base_url"`
+	APIKey                string `yaml:"api_key"`
+	ProjectID             string `yaml:"project_id"`
+	TrackerID             int    `yaml:"tracker_id"`
+	TimeoutSeconds        int    `yaml:"timeout_seconds"`
+	CacheTTLSeconds       int    `yaml:"cache_ttl_seconds"`
+	AllowCreate           bool   `yaml:"allow_create"`
+	CreateDefaultStatusID int    `yaml:"create_default_status_id"`
+	CreateRateLimitPerMin int    `yaml:"create_rate_limit_per_min"`
+}
+
+type MappingConfig struct {
+	QuadrantSource  string            `yaml:"quadrant_source"` // "custom_field" or "category"
+	QuadrantFieldID int               `yaml:"quadrant_field_id"`
+	Quadrants       []QuadrantMapping `yaml:"quadrants"`
+
+	RingFieldID int           `yaml:"ring_field_id"`
+	Rings       []RingMapping `yaml:"rings"`
+
+	Statuses StatusMappings `yaml:"statuses"`
+}
+
+type QuadrantMapping struct {
+	ID           string `yaml:"id"`
+	Name         string `yaml:"name"`
+	RedmineValue string `yaml:"redmine_value"`
+}
+
+type RingMapping struct {
+	ID           string `yaml:"id"`
+	Name         string `yaml:"name"`
+	Description  string `yaml:"description"`
+	RedmineValue string `yaml:"redmine_value"`
+}
+
+type StatusMappings struct {
+	Uninvestigated StatusMapping `yaml:"uninvestigated"`
+	Investigating  StatusMapping `yaml:"investigating"`
+	Investigated   StatusMapping `yaml:"investigated"`
+}
+
+type StatusMapping struct {
+	Label            string `yaml:"label"`
+	RedmineStatusIDs []int  `yaml:"redmine_status_ids"`
+}
+
+// DefaultConfig returns sensible defaults, primarily useful for demo mode.
+func DefaultConfig() *Config {
+	return &Config{
+		Server: ServerConfig{
+			Listen: "127.0.0.1:8080",
+			Title:  "IT Trend Tech Radar",
+		},
+		DemoMode: false,
+		Redmine: RedmineConfig{
+			TimeoutSeconds:        15,
+			CacheTTLSeconds:       300,
+			AllowCreate:           true,
+			CreateDefaultStatusID: 1,
+			CreateRateLimitPerMin: 10,
+		},
+		Mapping: MappingConfig{
+			QuadrantSource: "custom_field",
+			Quadrants: []QuadrantMapping{
+				{ID: "languages", Name: "Languages & Frameworks", RedmineValue: "Languages & Frameworks"},
+				{ID: "platforms", Name: "Platforms & Infra", RedmineValue: "Platforms & Infra"},
+				{ID: "tools", Name: "Tools", RedmineValue: "Tools"},
+				{ID: "techniques", Name: "Techniques & AI", RedmineValue: "Techniques & AI"},
+			},
+			Rings: []RingMapping{
+				{ID: "adopt", Name: "Adopt", Description: "実案件での積極採用を推奨", RedmineValue: "Adopt"},
+				{ID: "trial", Name: "Trial", Description: "小規模・検証案件での試行を推奨", RedmineValue: "Trial"},
+				{ID: "assess", Name: "Assess", Description: "価値・リスクを調査・評価中", RedmineValue: "Assess"},
+				{ID: "hold", Name: "Hold", Description: "新規採用は見送り・注意が必要", RedmineValue: "Hold"},
+			},
+			Statuses: StatusMappings{
+				Uninvestigated: StatusMapping{Label: "未調査", RedmineStatusIDs: []int{1}},
+				Investigating:  StatusMapping{Label: "調査中", RedmineStatusIDs: []int{2}},
+				Investigated:   StatusMapping{Label: "調査済み", RedmineStatusIDs: []int{3, 5}},
+			},
+		},
+	}
+}
+
+// Load reads YAML configuration from path and applies environment overrides.
+func Load(path string) (*Config, error) {
+	cfg := DefaultConfig()
+
+	if path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read config file %q: %w", path, err)
+		}
+		if err := yaml.Unmarshal(raw, cfg); err != nil {
+			return nil, fmt.Errorf("parse config yaml: %w", err)
+		}
+	}
+
+	applyEnvOverrides(cfg)
+	applyDefaults(cfg)
+
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+func applyEnvOverrides(cfg *Config) {
+	if v := strings.TrimSpace(os.Getenv("REDMINE_API_KEY")); v != "" {
+		cfg.Redmine.APIKey = v
+	}
+	if v := strings.TrimSpace(os.Getenv("REDMINE_BASE_URL")); v != "" {
+		cfg.Redmine.BaseURL = v
+	}
+	if v := strings.TrimSpace(os.Getenv("REDMINE_PROJECT_ID")); v != "" {
+		cfg.Redmine.ProjectID = v
+	}
+	if v := strings.TrimSpace(os.Getenv("RADAR_LISTEN")); v != "" {
+		cfg.Server.Listen = v
+	}
+	if v := strings.TrimSpace(os.Getenv("RADAR_DEMO_MODE")); strings.EqualFold(v, "true") || v == "1" {
+		cfg.DemoMode = true
+	}
+}
+
+func applyDefaults(cfg *Config) {
+	if cfg.Server.Listen == "" {
+		cfg.Server.Listen = "127.0.0.1:8080"
+	}
+	if cfg.Server.Title == "" {
+		cfg.Server.Title = "IT Trend Tech Radar"
+	}
+	cfg.Server.BasePath = strings.TrimRight(cfg.Server.BasePath, "/")
+	if cfg.Server.BasePath != "" && !strings.HasPrefix(cfg.Server.BasePath, "/") {
+		cfg.Server.BasePath = "/" + cfg.Server.BasePath
+	}
+
+	if cfg.Redmine.TimeoutSeconds <= 0 {
+		cfg.Redmine.TimeoutSeconds = 15
+	}
+	if cfg.Redmine.CacheTTLSeconds <= 0 {
+		cfg.Redmine.CacheTTLSeconds = 300
+	}
+	if cfg.Redmine.CreateRateLimitPerMin <= 0 {
+		cfg.Redmine.CreateRateLimitPerMin = 10
+	}
+	if cfg.Mapping.QuadrantSource == "" {
+		cfg.Mapping.QuadrantSource = "custom_field"
+	}
+	if cfg.Mapping.Statuses.Uninvestigated.Label == "" {
+		cfg.Mapping.Statuses.Uninvestigated.Label = "未調査"
+	}
+	if cfg.Mapping.Statuses.Investigating.Label == "" {
+		cfg.Mapping.Statuses.Investigating.Label = "調査中"
+	}
+	if cfg.Mapping.Statuses.Investigated.Label == "" {
+		cfg.Mapping.Statuses.Investigated.Label = "調査済み"
+	}
+	cfg.Redmine.BaseURL = strings.TrimRight(cfg.Redmine.BaseURL, "/")
+}
+
+func (c *Config) Validate() error {
+	if len(c.Mapping.Quadrants) == 0 || len(c.Mapping.Quadrants) > 4 {
+		return errors.New("mapping.quadrants must contain between 1 and 4 quadrants")
+	}
+	if len(c.Mapping.Rings) == 0 || len(c.Mapping.Rings) > 6 {
+		return errors.New("mapping.rings must contain between 1 and 6 rings")
+	}
+	if c.DemoMode {
+		return nil
+	}
+
+	if c.Redmine.BaseURL == "" {
+		return errors.New("redmine.base_url is required when demo_mode is false")
+	}
+	u, err := url.Parse(c.Redmine.BaseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("redmine.base_url must be a valid http(s) URL, got %q", c.Redmine.BaseURL)
+	}
+	if c.Redmine.APIKey == "" {
+		return errors.New("redmine.api_key (or REDMINE_API_KEY env) is required when demo_mode is false")
+	}
+	if c.Redmine.ProjectID == "" {
+		return errors.New("redmine.project_id is required when demo_mode is false")
+	}
+	if c.Mapping.QuadrantSource != "custom_field" && c.Mapping.QuadrantSource != "category" {
+		return fmt.Errorf("mapping.quadrant_source must be 'custom_field' or 'category', got %q", c.Mapping.QuadrantSource)
+	}
+	return nil
+}

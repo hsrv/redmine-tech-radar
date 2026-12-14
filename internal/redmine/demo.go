@@ -1,0 +1,286 @@
+package redmine
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hsrv/redmine-tech-radar/internal/config"
+	"github.com/hsrv/redmine-tech-radar/internal/model"
+)
+
+// DemoProvider serves in-memory sample data so users can evaluate the UI without Redmine.
+type DemoProvider struct {
+	mu     sync.RWMutex
+	cfg    *config.Config
+	nextID int
+	items  map[int]model.TechItemDetail
+	order  []int
+}
+
+func NewDemoProvider(cfg *config.Config) *DemoProvider {
+	now := time.Now()
+	seed := []model.TechItemDetail{
+		{
+			TechItem: model.TechItem{
+				ID:                  101,
+				Name:                "Go (Standard Library)",
+				Summary:             "Windows単一バイナリ配布と長期メンテナンス性に優れるバックエンド言語",
+				QuadrantID:          "languages",
+				RingID:              "adopt",
+				InvestigationStatus: model.StatusInvestigated,
+				RedmineStatusName:   "完了",
+				Tags:                []string{"backend", "binary"},
+				UpdatedOn:           now.Add(-48 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/101",
+			},
+			Description: "## 調査概要\nWindows社内サーバー向けにランタイム不要の単一 `.exe` を配布する用途で評価。\n\n### メリット\n- 標準ライブラリのみでHTTPサーバーを構築可能\n- 外部依存が少なく脆弱性対応コストが低い\n- 後方互換性が高く長期運用に強い\n\n### 結論\n社内ツール・APIプロキシ開発の標準選択肢として **Adopt** 推奨。",
+			Author:      "佐藤",
+			AssignedTo:  "鈴木",
+			Journals: []model.Journal{
+				{ID: 1, Author: "鈴木", Notes: "Windows Server 2022 + IIS リバースプロキシ構成で動作確認済み。メモリ消費は約18MB。", CreatedOn: now.Add(-24 * time.Hour)},
+			},
+		},
+		{
+			TechItem: model.TechItem{
+				ID:                  102,
+				Name:                "TypeScript 5.x",
+				Summary:             "型安全なフロントエンド開発の標準言語",
+				QuadrantID:          "languages",
+				RingID:              "adopt",
+				InvestigationStatus: model.StatusInvestigated,
+				RedmineStatusName:   "完了",
+				Tags:                []string{"frontend"},
+				UpdatedOn:           now.Add(-72 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/102",
+			},
+			Description: "## 調査概要\n既存JSプロジェクトの保守性向上のため調査。\n\n### 結論\n新規フロントエンド開発では必須採用（Adopt）。",
+			Author:      "高橋",
+			AssignedTo:  "高橋",
+		},
+		{
+			TechItem: model.TechItem{
+				ID:                  103,
+				Name:                "HTMX",
+				Summary:             "HTML属性ベースでSPAを使わずインタラクティブなUIを構築する軽量ライブラリ",
+				QuadrantID:          "languages",
+				RingID:              "trial",
+				InvestigationStatus: model.StatusInvestigating,
+				RedmineStatusName:   "進行中",
+				Tags:                []string{"frontend", "ssr"},
+				UpdatedOn:           now.Add(-12 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/103",
+			},
+			Description: "## 調査目的\n管理画面系アプリでフロントエンドのビルド複雑性を下げられるか検証中。\n\n### 検証項目\n- Go `html/template` との組み合わせ\n- 複雑なフォーム・状態管理の限界点",
+			Author:      "田中",
+			AssignedTo:  "伊藤",
+			Journals: []model.Journal{
+				{ID: 2, Author: "伊藤", Notes: "プロトタイプ作成中。一覧の検索・絞り込みは非常に簡潔に書けた。", CreatedOn: now.Add(-6 * time.Hour)},
+			},
+		},
+		{
+			TechItem: model.TechItem{
+				ID:                  104,
+				Name:                "IIS ARR Reverse Proxy",
+				Summary:             "Windows認証とHTTPS終端をIISに集約する社内公開パターン",
+				QuadrantID:          "platforms",
+				RingID:              "adopt",
+				InvestigationStatus: model.StatusInvestigated,
+				RedmineStatusName:   "完了",
+				Tags:                []string{"windows", "security"},
+				UpdatedOn:           now.Add(-96 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/104",
+			},
+			Description: "## 調査概要\n社内Webアプリごとに認証機能を実装するリスクを避けるため、IIS + ARR によるリバースプロキシ構成を検証。\n\n### 結論\nADアカウントによるWindows認証とSSL証明書管理を一元化でき、セキュリティ・運用両面で **Adopt**。",
+			Author:      "渡辺",
+			AssignedTo:  "渡辺",
+		},
+		{
+			TechItem: model.TechItem{
+				ID:                  105,
+				Name:                "Podman Desktop",
+				Summary:             "Docker Desktop代替のルートレスコンテナ環境",
+				QuadrantID:          "platforms",
+				RingID:              "trial",
+				InvestigationStatus: model.StatusInvestigated,
+				RedmineStatusName:   "完了",
+				Tags:                []string{"container"},
+				UpdatedOn:           now.Add(-120 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/105",
+			},
+			Description: "## 調査概要\nライセンスコスト削減のため Docker Desktop の代替として検証。\n\n### 結果\n基本操作は互換性が高いが、一部Composeプラグインで差異あり。希望チームでの **Trial** を推奨。",
+			Author:      "山本",
+		},
+		{
+			TechItem: model.TechItem{
+				ID:                  106,
+				Name:                "OpenTelemetry",
+				Summary:             "ログ・メトリクス・トレースの統合オブザーバビリティ標準",
+				QuadrantID:          "tools",
+				RingID:              "trial",
+				InvestigationStatus: model.StatusInvestigating,
+				RedmineStatusName:   "進行中",
+				Tags:                []string{"observability"},
+				UpdatedOn:           now.Add(-20 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/106",
+			},
+			Description: "## 調査目的\n複数マイクロサービス間の障害調査時間を短縮するため導入検証中。",
+			Author:      "中村",
+			AssignedTo:  "小林",
+		},
+		{
+			TechItem: model.TechItem{
+				ID:                  107,
+				Name:                "Vite",
+				Summary:             "高速なフロントエンドビルドツール",
+				QuadrantID:          "tools",
+				RingID:              "adopt",
+				InvestigationStatus: model.StatusInvestigated,
+				RedmineStatusName:   "完了",
+				Tags:                []string{"build"},
+				UpdatedOn:           now.Add(-150 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/107",
+			},
+			Description: "## 調査概要\nWebpackからの移行検証。開発サーバー起動・ビルド時間が大幅に短縮され、設定も簡素化。",
+			Author:      "加藤",
+		},
+		{
+			TechItem: model.TechItem{
+				ID:                  108,
+				Name:                "MCP (Model Context Protocol)",
+				Summary:             "AIエージェントと社内ツール・DBを標準接続するプロトコル",
+				QuadrantID:          "techniques",
+				RingID:              "assess",
+				InvestigationStatus: model.StatusInvestigating,
+				RedmineStatusName:   "進行中",
+				Tags:                []string{"ai", "agent"},
+				UpdatedOn:           now.Add(-5 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/108",
+			},
+			Description: "## 調査目的\nRedmineや社内ドキュメントをAIエージェントから安全に参照する仕組みとして評価中。\n\n### 確認中のリスク\n- 権限昇格防止・読み取り専用スコープ設計\n- 社内閉域網での利用可否",
+			Author:      "吉田",
+			AssignedTo:  "吉田",
+		},
+		{
+			TechItem: model.TechItem{
+				ID:                  109,
+				Name:                "Local LLM (On-Premise RAG)",
+				Summary:             "社外へデータを出さずに社内文書検索を行うオンプレミスRAG構成",
+				QuadrantID:          "techniques",
+				RingID:              "assess",
+				InvestigationStatus: model.StatusUninvestigated,
+				RedmineStatusName:   "新規",
+				Tags:                []string{"ai", "rag", "security"},
+				UpdatedOn:           now.Add(-2 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/109",
+			},
+			Description: "## 調査リクエスト\n機密情報を含む設計書を扱うため、オンプレミスGPUサーバーでのLocal LLM＋RAGの現実的なコストと精度を調査したい。",
+			Author:      "山田",
+		},
+		{
+			TechItem: model.TechItem{
+				ID:                  110,
+				Name:                "jQuery (Legacy)",
+				Summary:             "新規案件での採用は見送り、既存保守のみ継続",
+				QuadrantID:          "languages",
+				RingID:              "hold",
+				InvestigationStatus: model.StatusInvestigated,
+				RedmineStatusName:   "完了",
+				Tags:                []string{"legacy"},
+				UpdatedOn:           now.Add(-240 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/110",
+			},
+			Description: "## 評価結果\n新規開発での採用理由は薄く、標準DOM APIまたはTypeScript構成を推奨するため **Hold**。",
+			Author:      "佐藤",
+		},
+		{
+			TechItem: model.TechItem{
+				ID:                  111,
+				Name:                "Bun Runtime",
+				Summary:             "All-in-one JavaScriptランタイム・パッケージマネージャ",
+				QuadrantID:          "platforms",
+				RingID:              "assess",
+				InvestigationStatus: model.StatusUninvestigated,
+				RedmineStatusName:   "新規",
+				Tags:                []string{"javascript"},
+				UpdatedOn:           now.Add(-1 * time.Hour),
+				RedmineURL:          "https://redmine.example.local/issues/111",
+			},
+			Description: "## 調査リクエスト\nWindows環境での安定性とCIビルド高速化の効果を確認したい。",
+			Author:      "井上",
+		},
+	}
+
+	p := &DemoProvider{
+		cfg:    cfg,
+		nextID: 112,
+		items:  make(map[int]model.TechItemDetail, len(seed)),
+		order:  make([]int, 0, len(seed)),
+	}
+	for _, it := range seed {
+		p.items[it.ID] = it
+		p.order = append(p.order, it.ID)
+	}
+	return p
+}
+
+func (d *DemoProvider) ListItems(_ context.Context) ([]model.TechItem, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	res := make([]model.TechItem, 0, len(d.order))
+	for _, id := range d.order {
+		res = append(res, d.items[id].TechItem)
+	}
+	return res, nil
+}
+
+func (d *DemoProvider) GetItemDetail(_ context.Context, id int) (*model.TechItemDetail, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	it, ok := d.items[id]
+	if !ok {
+		return nil, fmt.Errorf("item %d not found", id)
+	}
+	copyVal := it
+	return &copyVal, nil
+}
+
+func (d *DemoProvider) CreateItem(_ context.Context, req model.CreateItemRequest) (*model.TechItem, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	id := d.nextID
+	d.nextID++
+
+	quadrantID := req.QuadrantID
+	if quadrantID == "" {
+		quadrantID = d.cfg.Mapping.Quadrants[0].ID
+	}
+	outerRing := d.cfg.Mapping.Rings[len(d.cfg.Mapping.Rings)-1].ID
+	desc := buildRequestDescription(req)
+
+	detail := model.TechItemDetail{
+		TechItem: model.TechItem{
+			ID:                  id,
+			Name:                strings.TrimSpace(req.Name),
+			Summary:             extractSummary(desc),
+			QuadrantID:          quadrantID,
+			RingID:              outerRing,
+			InvestigationStatus: model.StatusUninvestigated,
+			RedmineStatusName:   "新規",
+			UpdatedOn:           time.Now(),
+			RedmineURL:          fmt.Sprintf("https://redmine.example.local/issues/%d", id),
+		},
+		Description: desc,
+		Author:      strings.TrimSpace(req.Requester),
+	}
+	d.items[id] = detail
+	d.order = append([]int{id}, d.order...)
+
+	item := detail.TechItem
+	return &item, nil
+}

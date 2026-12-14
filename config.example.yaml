@@ -1,0 +1,71 @@
+# Redmine Tech Radar Configuration Example
+# Copy this file to config.yaml and adjust for your Redmine instance.
+# Tip: Keep redmine.api_key empty here and pass it via the REDMINE_API_KEY environment variable.
+
+server:
+  # Use "127.0.0.1:8080" behind IIS Reverse Proxy, or "0.0.0.0:8080" for direct LAN access.
+  listen: "127.0.0.1:8080"
+  base_path: ""
+  title: "IT Trend Tech Radar"
+
+# Set true to run with built-in sample data (no Redmine connection required).
+demo_mode: false
+
+redmine:
+  base_url: "https://redmine.example.local"
+  api_key: ""
+  project_id: "tech-trends"
+  tracker_id: 1
+  timeout_seconds: 15
+  cache_ttl_seconds: 300
+  allow_create: true
+  create_default_status_id: 1
+  create_rate_limit_per_min: 10
+
+mapping:
+  # "custom_field" or "category"
+  quadrant_source: "custom_field"
+  quadrant_field_id: 10
+  quadrants:
+    - id: "languages"
+      name: "Languages & Frameworks"
+      redmine_value: "Languages & Frameworks"
+    - id: "platforms"
+      name: "Platforms & Infra"
+      redmine_value: "Platforms & Infra"
+    - id: "tools"
+      name: "Tools"
+      redmine_value: "Tools"
+    - id: "techniques"
+      name: "Techniques & AI"
+      redmine_value: "Techniques & AI"
+
+  ring_field_id: 11
+  rings:
+    - id: "adopt"
+      name: "Adopt"
+      description: "実案件での積極採用を推奨"
+      redmine_value: "Adopt"
+    - id: "trial"
+      name: "Trial"
+      description: "小規模・検証案件での試行を推奨"
+      redmine_value: "Trial"
+    - id: "assess"
+      name: "Assess"
+      description: "価値・リスクを調査・評価中"
+      redmine_value: "Assess"
+    - id: "hold"
+      name: "Hold"
+      description: "新規採用は見送り・注意が必要"
+      redmine_value: "Hold"
+
+  statuses:
+    uninvestigated:
+      label: "未調査"
+      redmine_status_ids: [1]
+    investigating:
+      label: "調査中"
+      redmine_status_ids: [2]
+    investigated:
+      label: "調査済み"
+      redmine_status_ids: [3, 5]
