@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -30,6 +31,8 @@ func main() {
 	redmineURLFlag := flag.String("redmine-url", "", "Redmine base URL for -discover-redmine (or REDMINE_BASE_URL env)")
 	projectFlag := flag.String("project", "", "Redmine project identifier for -discover-redmine (or REDMINE_PROJECT_ID env)")
 	outFile := flag.String("out", "", "Output file path for -discover-redmine (prints to stdout if empty)")
+	postIssue := flag.Bool("post-issue", false, "Create a Redmine issue from a JSON draft file (-input) using config.yaml mappings")
+	inputFile := flag.String("input", "", "Path to JSON draft file for -post-issue")
 	flag.Parse()
 
 	if *discoverRedmine {
@@ -63,6 +66,11 @@ func main() {
 
 	if *notifyDigest {
 		runNotifyDigest(cfg, provider, *dryRun)
+		return
+	}
+
+	if *postIssue {
+		runPostIssue(cfg, provider, *inputFile, *dryRun)
 		return
 	}
 
@@ -189,4 +197,56 @@ func runDiscoverRedmine(demo bool, baseURL, projectID, outPath string) {
 		return
 	}
 	fmt.Print(rendered)
+}
+
+func runPostIssue(cfg *config.Config, provider redmine.Provider, inputPath string, dryRun bool) {
+	if inputPath == "" {
+		log.Fatalf("post-issue: -input <draft.json> is required")
+	}
+	raw, err := os.ReadFile(inputPath)
+	if err != nil {
+		log.Fatalf("post-issue: failed to read %s: %v", inputPath, err)
+	}
+	// Strip UTF-8 BOM if written by Windows PowerShell 5.1 Set-Content -Encoding UTF8.
+	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	var in redmine.PostIssueInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		log.Fatalf("post-issue: invalid JSON in %s: %v", inputPath, err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.Redmine.TimeoutSeconds)*time.Second)
+	defer cancel()
+
+	// Check existing items for potential duplicates before posting.
+	if existing, err := provider.ListItems(ctx); err == nil {
+		dups := redmine.FindDuplicateCandidates(existing, in.Name)
+		if len(dups) > 0 {
+			fmt.Println("WARNING: Potential duplicate technologies already registered:")
+			for _, d := range dups {
+				fmt.Printf("  - #%d %s [%s / %s] %s\n", d.ID, d.Name, d.RingID, d.InvestigationStatus, d.RedmineURL)
+			}
+		}
+	}
+
+	payload, err := redmine.BuildRichIssuePayload(cfg, in)
+	if err != nil {
+		log.Fatalf("post-issue: %v", err)
+	}
+
+	if dryRun || cfg.DemoMode {
+		pretty, _ := json.MarshalIndent(payload, "", "  ")
+		fmt.Println("=== Dry-run Redmine Issue Payload ===")
+		fmt.Println(string(pretty))
+		return
+	}
+
+	client, ok := provider.(*redmine.Client)
+	if !ok {
+		log.Fatalf("post-issue: requires Redmine client (demo_mode must be false)")
+	}
+	created, err := client.PostRichIssue(ctx, in)
+	if err != nil {
+		log.Fatalf("post-issue: %v", err)
+	}
+	fmt.Printf("Created Redmine issue #%d: %s\nURL: %s\n", created.ID, created.Name, created.RedmineURL)
 }
