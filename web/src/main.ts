@@ -1,8 +1,11 @@
 import './style.css';
 import { createItem, fetchItemDetail, fetchRadar, refreshRadarCache } from './api';
-import { escapeHtml, renderSafeMarkdown } from './markdown';
+import { escapeHtml, renderSafeMarkup } from './markdown';
 import { renderRadarSvg } from './radarSvg';
+import { RADAR_THEMES, resolveRadarTheme } from './themes';
 import type { InvestigationStatus, RadarPayload, TechItem, TechItemDetail } from './types';
+
+const THEME_STORAGE_KEY = 'redmine-tech-radar-theme';
 
 interface AppState {
   data: RadarPayload | null;
@@ -12,6 +15,7 @@ interface AppState {
   statusFilter: InvestigationStatus | 'all';
   quadrantFilter: string;
   ringFilter: string;
+  themeId: string;
   selectedId: number | null;
   selectedDetail: TechItemDetail | null;
   detailLoading: boolean;
@@ -28,6 +32,7 @@ const state: AppState = {
   statusFilter: 'all',
   quadrantFilter: 'all',
   ringFilter: 'all',
+  themeId: localStorage.getItem(THEME_STORAGE_KEY) || '',
   selectedId: null,
   selectedDetail: null,
   detailLoading: false,
@@ -143,11 +148,14 @@ function buildShell(): void {
       <section class="card radar-panel">
         <div class="legend-bar">
           <div class="legend-items" id="legend-items">
-            <span class="legend-item"><span class="legend-dot circle"></span>調査済み</span>
-            <span class="legend-item"><span class="legend-dot diamond"></span>調査中</span>
-            <span class="legend-item"><span class="legend-dot hollow"></span>未調査</span>
+            <span class="legend-item"><span class="legend-dot circle" id="legend-dot-investigated"></span>調査済み</span>
+            <span class="legend-item"><span class="legend-dot diamond" id="legend-dot-investigating"></span>調査中</span>
+            <span class="legend-item"><span class="legend-dot hollow" id="legend-dot-uninvestigated"></span>未調査</span>
           </div>
-          <span class="muted">プロットをクリックすると調査結果を表示します</span>
+          <label class="theme-picker">
+            <span>色味:</span>
+            <select id="theme-select" aria-label="レーダーカラーテーマ"></select>
+          </label>
         </div>
         <div class="radar-canvas" id="radar-canvas"></div>
       </section>
@@ -229,6 +237,13 @@ function bindEvents(): void {
   const rSelect = document.getElementById('ring-filter') as HTMLSelectElement;
   rSelect.addEventListener('change', () => {
     state.ringFilter = rSelect.value;
+    renderContent();
+  });
+
+  const themeSelect = document.getElementById('theme-select') as HTMLSelectElement;
+  themeSelect.addEventListener('change', () => {
+    state.themeId = themeSelect.value;
+    localStorage.setItem(THEME_STORAGE_KEY, state.themeId);
     renderContent();
   });
 
@@ -427,6 +442,7 @@ function renderDrawer(): void {
   }
 
   const detail = state.selectedDetail;
+  const format = state.data?.textFormatting ?? 'auto';
   const journalsHtml =
     detail && detail.journals.length > 0
       ? `
@@ -440,7 +456,7 @@ function renderDrawer(): void {
                   <strong>${escapeHtml(j.author || '不明')}</strong>
                   <span>${escapeHtml(formatDate(j.createdOn))}</span>
                 </div>
-                <div class="md-content">${renderSafeMarkdown(j.notes)}</div>
+                <div class="md-content">${renderSafeMarkup(j.notes, format)}</div>
               </div>`
             )
             .join('')}
@@ -454,7 +470,7 @@ function renderDrawer(): void {
       <span class="ring-pill">${escapeHtml(quadrantName(item.quadrantId))}</span>
       ${detail?.assignedTo ? `<span class="ring-pill">担当: ${escapeHtml(detail.assignedTo)}</span>` : ''}
     </div>
-    <div class="md-content">${renderSafeMarkdown(detail?.description ?? item.summary)}</div>
+    <div class="md-content">${renderSafeMarkup(detail?.description ?? item.summary, format)}</div>
     ${journalsHtml}
   `;
 }
@@ -590,12 +606,41 @@ function renderContent(): void {
     });
   }
 
+  const activeThemeId = state.themeId || (state.data.customColors ? 'custom' : state.data.defaultTheme || 'default');
+  const activeTheme = resolveRadarTheme(activeThemeId, state.data.customColors);
+
+  const themeSelect = document.getElementById('theme-select') as HTMLSelectElement;
+  const themeOptions = state.data.customColors
+    ? [{ id: 'custom', label: 'カスタム（設定ファイル）' }, ...RADAR_THEMES]
+    : RADAR_THEMES;
+  themeSelect.innerHTML = themeOptions
+    .map((t) => `<option value="${escapeHtml(t.id)}"${activeTheme.id === t.id ? ' selected' : ''}>${escapeHtml(t.label)}</option>`)
+    .join('');
+
+  // Sync legend dot colors with active radar theme.
+  const dotInv = document.getElementById('legend-dot-investigated');
+  if (dotInv) {
+    dotInv.style.background = activeTheme.investigatedFill;
+    dotInv.style.borderColor = activeTheme.investigatedStroke;
+  }
+  const dotIng = document.getElementById('legend-dot-investigating');
+  if (dotIng) {
+    dotIng.style.background = activeTheme.investigatingFill;
+    dotIng.style.borderColor = activeTheme.investigatingStroke;
+  }
+  const dotUn = document.getElementById('legend-dot-uninvestigated');
+  if (dotUn) {
+    dotUn.style.background = activeTheme.uninvestigatedFill;
+    dotUn.style.borderColor = activeTheme.uninvestigatedStroke;
+  }
+
   renderRadarSvg(document.getElementById('radar-canvas')!, {
     quadrants: state.data.quadrants,
     rings: state.data.rings,
     allItems: state.data.items,
     matchedIds,
     selectedId: state.selectedId,
+    theme: activeTheme,
     onSelect: (item) => void selectItem(item),
     onHover: showTooltip,
   });

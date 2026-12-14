@@ -133,7 +133,15 @@ func containsInt(slice []int, target int) bool {
 
 func extractSummary(desc string) string {
 	for _, line := range strings.Split(desc, "\n") {
-		trimmed := strings.TrimSpace(strings.TrimLeft(line, "#*- "))
+		trimmed := strings.TrimSpace(line)
+		// Strip Textile heading/blockquote prefixes (e.g. "h2. ", "bq. ")
+		for _, prefix := range []string{"h1. ", "h2. ", "h3. ", "h4. ", "bq. "} {
+			if strings.HasPrefix(trimmed, prefix) {
+				trimmed = strings.TrimSpace(strings.TrimPrefix(trimmed, prefix))
+				break
+			}
+		}
+		trimmed = strings.TrimSpace(strings.TrimLeft(trimmed, "#*- "))
 		if trimmed != "" {
 			runes := []rune(trimmed)
 			if len(runes) > 120 {

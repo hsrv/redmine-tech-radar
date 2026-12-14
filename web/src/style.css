@@ -373,14 +373,12 @@ body {
 .radar-ring-label {
   font-size: 11px;
   font-weight: 700;
-  fill: #475569;
   letter-spacing: 0.06em;
 }
 
 .radar-quadrant-label {
   font-size: 13px;
   font-weight: 700;
-  fill: #1e293b;
 }
 
 .radar-blip {
@@ -395,11 +393,26 @@ body {
 .radar-blip-label {
   font-size: 11px;
   font-weight: 600;
-  fill: #0f172a;
   paint-order: stroke;
-  stroke: #ffffff;
   stroke-width: 3px;
   stroke-linejoin: round;
+}
+
+.theme-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.theme-picker select {
+  padding: 4px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  background: var(--surface);
+  color: var(--text);
 }
 
 /* Tooltip */
@@ -513,10 +526,39 @@ body {
   font-size: 0.92rem;
 }
 
-.md-content ul {
+.md-content ul,
+.md-content ol {
   margin: 0 0 12px;
   padding-left: 20px;
   font-size: 0.92rem;
+}
+
+.md-content blockquote {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-left: 3px solid #94a3b8;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.9rem;
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 14px;
+  font-size: 0.85rem;
+}
+
+.md-table th,
+.md-table td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.md-table th {
+  background: #f1f5f9;
+  font-weight: 700;
 }
 
 .md-content pre {

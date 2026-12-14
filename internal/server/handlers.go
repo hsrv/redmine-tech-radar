@@ -115,14 +115,17 @@ func (s *Server) buildRadarPayload(items []model.TechItem) model.RadarPayload {
 	}
 
 	return model.RadarPayload{
-		Title:       s.cfg.Server.Title,
-		DemoMode:    s.cfg.DemoMode,
-		AllowCreate: s.cfg.Redmine.AllowCreate,
-		FetchedAt:   time.Now(),
-		Quadrants:   quadrants,
-		Rings:       rings,
-		Statuses:    statuses,
-		Items:       items,
+		Title:          s.cfg.Server.Title,
+		DemoMode:       s.cfg.DemoMode,
+		AllowCreate:    s.cfg.Redmine.AllowCreate,
+		TextFormatting: s.cfg.Redmine.TextFormatting,
+		DefaultTheme:   s.cfg.Server.DefaultTheme,
+		CustomColors:   s.cfg.Server.RadarColors,
+		FetchedAt:      time.Now(),
+		Quadrants:      quadrants,
+		Rings:          rings,
+		Statuses:       statuses,
+		Items:          items,
 	}
 }
 

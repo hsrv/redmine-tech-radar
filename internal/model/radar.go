@@ -61,16 +61,34 @@ type TechItemDetail struct {
 	Journals    []Journal `json:"journals"`
 }
 
+// RadarColors allows customizing the SVG radar color palette via config.yaml.
+type RadarColors struct {
+	RingBackgrounds       []string `json:"ringBackgrounds,omitempty" yaml:"ring_backgrounds"`
+	RingStroke            string   `json:"ringStroke,omitempty" yaml:"ring_stroke"`
+	AxisStroke            string   `json:"axisStroke,omitempty" yaml:"axis_stroke"`
+	LabelColor            string   `json:"labelColor,omitempty" yaml:"label_color"`
+	InvestigatedFill      string   `json:"investigatedFill,omitempty" yaml:"investigated_fill"`
+	InvestigatedStroke    string   `json:"investigatedStroke,omitempty" yaml:"investigated_stroke"`
+	InvestigatingFill     string   `json:"investigatingFill,omitempty" yaml:"investigating_fill"`
+	InvestigatingStroke   string   `json:"investigatingStroke,omitempty" yaml:"investigating_stroke"`
+	UninvestigatedFill    string   `json:"uninvestigatedFill,omitempty" yaml:"uninvestigated_fill"`
+	UninvestigatedStroke  string   `json:"uninvestigatedStroke,omitempty" yaml:"uninvestigated_stroke"`
+	SelectedStroke        string   `json:"selectedStroke,omitempty" yaml:"selected_stroke"`
+}
+
 // RadarPayload is returned by GET /api/radar.
 type RadarPayload struct {
-	Title       string         `json:"title"`
-	DemoMode    bool           `json:"demoMode"`
-	AllowCreate bool           `json:"allowCreate"`
-	FetchedAt   time.Time      `json:"fetchedAt"`
-	Quadrants   []QuadrantMeta `json:"quadrants"`
-	Rings       []RingMeta     `json:"rings"`
-	Statuses    []StatusMeta   `json:"statuses"`
-	Items       []TechItem     `json:"items"`
+	Title          string         `json:"title"`
+	DemoMode       bool           `json:"demoMode"`
+	AllowCreate    bool           `json:"allowCreate"`
+	TextFormatting string         `json:"textFormatting"`
+	DefaultTheme   string         `json:"defaultTheme"`
+	CustomColors   *RadarColors   `json:"customColors,omitempty"`
+	FetchedAt      time.Time      `json:"fetchedAt"`
+	Quadrants      []QuadrantMeta `json:"quadrants"`
+	Rings          []RingMeta     `json:"rings"`
+	Statuses       []StatusMeta   `json:"statuses"`
+	Items          []TechItem     `json:"items"`
 }
 
 // CreateItemRequest is the payload for POST /api/items.

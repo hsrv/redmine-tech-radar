@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 
+	"github.com/hsrv/redmine-tech-radar/internal/model"
 	"gopkg.in/yaml.v3"
 )
 
@@ -18,9 +20,11 @@ type Config struct {
 }
 
 type ServerConfig struct {
-	Listen   string `yaml:"listen"`
-	BasePath string `yaml:"base_path"`
-	Title    string `yaml:"title"`
+	Listen       string             `yaml:"listen"`
+	BasePath     string             `yaml:"base_path"`
+	Title        string             `yaml:"title"`
+	DefaultTheme string             `yaml:"default_theme"`
+	RadarColors  *model.RadarColors `yaml:"radar_colors"`
 }
 
 type RedmineConfig struct {
@@ -28,6 +32,7 @@ type RedmineConfig struct {
 	APIKey                string `yaml:"api_key"`
 	ProjectID             string `yaml:"project_id"`
 	TrackerID             int    `yaml:"tracker_id"`
+	TextFormatting        string `yaml:"text_formatting"` // "auto", "markdown", or "textile"
 	TimeoutSeconds        int    `yaml:"timeout_seconds"`
 	CacheTTLSeconds       int    `yaml:"cache_ttl_seconds"`
 	AllowCreate           bool   `yaml:"allow_create"`
@@ -74,11 +79,13 @@ type StatusMapping struct {
 func DefaultConfig() *Config {
 	return &Config{
 		Server: ServerConfig{
-			Listen: "127.0.0.1:8080",
-			Title:  "IT Trend Tech Radar",
+			Listen:       "127.0.0.1:8080",
+			Title:        "IT Trend Tech Radar",
+			DefaultTheme: "default",
 		},
 		DemoMode: false,
 		Redmine: RedmineConfig{
+			TextFormatting:        "auto",
 			TimeoutSeconds:        15,
 			CacheTTLSeconds:       300,
 			AllowCreate:           true,
@@ -156,6 +163,13 @@ func applyDefaults(cfg *Config) {
 	if cfg.Server.Title == "" {
 		cfg.Server.Title = "IT Trend Tech Radar"
 	}
+	if cfg.Server.DefaultTheme == "" {
+		cfg.Server.DefaultTheme = "default"
+	}
+	if cfg.Redmine.TextFormatting == "" {
+		cfg.Redmine.TextFormatting = "auto"
+	}
+	cfg.Redmine.TextFormatting = strings.ToLower(strings.TrimSpace(cfg.Redmine.TextFormatting))
 	cfg.Server.BasePath = strings.TrimRight(cfg.Server.BasePath, "/")
 	if cfg.Server.BasePath != "" && !strings.HasPrefix(cfg.Server.BasePath, "/") {
 		cfg.Server.BasePath = "/" + cfg.Server.BasePath
@@ -192,6 +206,14 @@ func (c *Config) Validate() error {
 	if len(c.Mapping.Rings) == 0 || len(c.Mapping.Rings) > 6 {
 		return errors.New("mapping.rings must contain between 1 and 6 rings")
 	}
+	if c.Redmine.TextFormatting != "auto" && c.Redmine.TextFormatting != "markdown" && c.Redmine.TextFormatting != "textile" {
+		return fmt.Errorf("redmine.text_formatting must be 'auto', 'markdown', or 'textile', got %q", c.Redmine.TextFormatting)
+	}
+	if c.Server.RadarColors != nil {
+		if err := validateRadarColors(c.Server.RadarColors); err != nil {
+			return err
+		}
+	}
 	if c.DemoMode {
 		return nil
 	}
@@ -211,6 +233,43 @@ func (c *Config) Validate() error {
 	}
 	if c.Mapping.QuadrantSource != "custom_field" && c.Mapping.QuadrantSource != "category" {
 		return fmt.Errorf("mapping.quadrant_source must be 'custom_field' or 'category', got %q", c.Mapping.QuadrantSource)
+	}
+	return nil
+}
+
+var hexColorRe = regexp.MustCompile(`^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
+
+func validateRadarColors(rc *model.RadarColors) error {
+	check := func(name, val string) error {
+		if val == "" {
+			return nil
+		}
+		if !hexColorRe.MatchString(val) {
+			return fmt.Errorf("server.radar_colors.%s must be a valid hex color (#RGB or #RRGGBB), got %q", name, val)
+		}
+		return nil
+	}
+	for i, bg := range rc.RingBackgrounds {
+		if err := check(fmt.Sprintf("ring_backgrounds[%d]", i), bg); err != nil {
+			return err
+		}
+	}
+	fields := []struct{ name, val string }{
+		{"ring_stroke", rc.RingStroke},
+		{"axis_stroke", rc.AxisStroke},
+		{"label_color", rc.LabelColor},
+		{"investigated_fill", rc.InvestigatedFill},
+		{"investigated_stroke", rc.InvestigatedStroke},
+		{"investigating_fill", rc.InvestigatingFill},
+		{"investigating_stroke", rc.InvestigatingStroke},
+		{"uninvestigated_fill", rc.UninvestigatedFill},
+		{"uninvestigated_stroke", rc.UninvestigatedStroke},
+		{"selected_stroke", rc.SelectedStroke},
+	}
+	for _, f := range fields {
+		if err := check(f.name, f.val); err != nil {
+			return err
+		}
 	}
 	return nil
 }

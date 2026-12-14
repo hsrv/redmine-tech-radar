@@ -1,4 +1,5 @@
 import type { InvestigationStatus, QuadrantMeta, RingMeta, TechItem } from './types';
+import type { RadarTheme } from './themes';
 
 export interface RadarRenderOptions {
   quadrants: QuadrantMeta[];
@@ -6,6 +7,7 @@ export interface RadarRenderOptions {
   allItems: TechItem[];
   matchedIds: Set<number>;
   selectedId: number | null;
+  theme: RadarTheme;
   onSelect: (item: TechItem) => void;
   onHover: (item: TechItem | null, event?: MouseEvent) => void;
 }
@@ -31,20 +33,23 @@ function hashInt(n: number): number {
   return x / 0xffffffff;
 }
 
-function statusStyle(status: InvestigationStatus): { fill: string; stroke: string; shape: 'circle' | 'diamond' | 'hollow' } {
+function statusStyle(
+  status: InvestigationStatus,
+  theme: RadarTheme
+): { fill: string; stroke: string; shape: 'circle' | 'diamond' | 'hollow' } {
   switch (status) {
     case 'investigated':
-      return { fill: '#10b981', stroke: '#065f46', shape: 'circle' };
+      return { fill: theme.investigatedFill, stroke: theme.investigatedStroke, shape: 'circle' };
     case 'investigating':
-      return { fill: '#f59e0b', stroke: '#92400e', shape: 'diamond' };
+      return { fill: theme.investigatingFill, stroke: theme.investigatingStroke, shape: 'diamond' };
     case 'uninvestigated':
     default:
-      return { fill: '#ffffff', stroke: '#64748b', shape: 'hollow' };
+      return { fill: theme.uninvestigatedFill, stroke: theme.uninvestigatedStroke, shape: 'hollow' };
   }
 }
 
 export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions): void {
-  const { quadrants, rings, allItems, matchedIds, selectedId, onSelect, onHover } = opts;
+  const { quadrants, rings, allItems, matchedIds, selectedId, theme, onSelect, onHover } = opts;
   const size = 760;
   const cx = size / 2;
   const cy = size / 2;
@@ -55,13 +60,13 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
     class: 'radar-svg',
     role: 'img',
     'aria-label': 'Technology Radar',
+    style: `background:${theme.canvasBg};border-radius:10px;`,
   });
 
   const ringCount = Math.max(1, rings.length);
   const ringStep = maxR / ringCount;
 
   // Draw concentric rings from outer to inner.
-  const ringBgColors = ['#f8fafc', '#f1f5f9', '#e2e8f0', '#dbeafe', '#e0f2fe', '#ecfeff'];
   for (let i = ringCount - 1; i >= 0; i--) {
     const r = ringStep * (i + 1);
     svg.appendChild(
@@ -69,8 +74,8 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
         cx,
         cy,
         r,
-        fill: ringBgColors[i % ringBgColors.length],
-        stroke: '#cbd5e1',
+        fill: theme.ringBackgrounds[i % theme.ringBackgrounds.length],
+        stroke: theme.ringStroke,
         'stroke-width': 1.25,
       })
     );
@@ -79,10 +84,10 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
   // Draw quadrant divider lines.
   const qCount = Math.max(1, Math.min(4, quadrants.length));
   if (qCount >= 2) {
-    svg.appendChild(el('line', { x1: cx - maxR, y1: cy, x2: cx + maxR, y2: cy, stroke: '#94a3b8', 'stroke-width': 1.25 }));
+    svg.appendChild(el('line', { x1: cx - maxR, y1: cy, x2: cx + maxR, y2: cy, stroke: theme.axisStroke, 'stroke-width': 1.25 }));
   }
   if (qCount >= 3) {
-    svg.appendChild(el('line', { x1: cx, y1: cy - maxR, x2: cx, y2: cy + maxR, stroke: '#94a3b8', 'stroke-width': 1.25 }));
+    svg.appendChild(el('line', { x1: cx, y1: cy - maxR, x2: cx, y2: cy + maxR, stroke: theme.axisStroke, 'stroke-width': 1.25 }));
   }
 
   // Ring labels along the horizontal axis.
@@ -95,6 +100,7 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
       y: cy - 6,
       'text-anchor': 'middle',
       class: 'radar-ring-label',
+      fill: theme.ringLabelColor,
     });
     label.textContent = ring.name.toUpperCase();
     svg.appendChild(label);
@@ -114,6 +120,7 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
       y: pos.y,
       'text-anchor': pos.anchor,
       class: 'radar-quadrant-label',
+      fill: theme.quadrantLabelColor,
     });
     text.textContent = q.name;
     svg.appendChild(text);
@@ -168,7 +175,7 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
 
       const isMatched = matchedIds.has(item.id);
       const isSelected = selectedId === item.id;
-      const style = statusStyle(item.investigationStatus);
+      const style = statusStyle(item.investigationStatus, theme);
 
       const g = el('g', {
         transform: `translate(${x.toFixed(1)}, ${y.toFixed(1)})`,
@@ -185,7 +192,7 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
             cy: 0,
             r: 15,
             fill: 'none',
-            stroke: '#2563eb',
+            stroke: theme.selectedStroke,
             'stroke-width': 2.5,
           })
         );
@@ -232,6 +239,8 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
           x: 12,
           y: 4,
           class: 'radar-blip-label',
+          fill: theme.blipLabelColor,
+          stroke: theme.blipLabelHalo,
         });
         lbl.textContent = shortName;
         g.appendChild(lbl);

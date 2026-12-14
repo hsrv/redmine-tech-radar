@@ -1,4 +1,19 @@
 export type InvestigationStatus = 'uninvestigated' | 'investigating' | 'investigated';
+export type TextFormatting = 'auto' | 'markdown' | 'textile';
+
+export interface RadarColors {
+  ringBackgrounds?: string[];
+  ringStroke?: string;
+  axisStroke?: string;
+  labelColor?: string;
+  investigatedFill?: string;
+  investigatedStroke?: string;
+  investigatingFill?: string;
+  investigatingStroke?: string;
+  uninvestigatedFill?: string;
+  uninvestigatedStroke?: string;
+  selectedStroke?: string;
+}
 
 export interface QuadrantMeta {
   id: string;
@@ -47,6 +62,9 @@ export interface RadarPayload {
   title: string;
   demoMode: boolean;
   allowCreate: boolean;
+  textFormatting: TextFormatting;
+  defaultTheme: string;
+  customColors?: RadarColors;
   fetchedAt: string;
   quadrants: QuadrantMeta[];
   rings: RingMeta[];

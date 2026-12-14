@@ -143,7 +143,7 @@ func (c *Client) GetItemDetail(ctx context.Context, id int) (*model.TechItemDeta
 }
 
 func (c *Client) CreateItem(ctx context.Context, req model.CreateItemRequest) (*model.TechItem, error) {
-	desc := buildRequestDescription(req)
+	desc := buildRequestDescription(req, c.cfg.Redmine.TextFormatting)
 
 	issueBody := map[string]interface{}{
 		"project_id":  c.cfg.Redmine.ProjectID,
@@ -245,8 +245,29 @@ func projectMatches(configured string, proj redmineRef) bool {
 	return true
 }
 
-func buildRequestDescription(req model.CreateItemRequest) string {
+func buildRequestDescription(req model.CreateItemRequest, format string) string {
 	var b strings.Builder
+	isTextile := format == "textile"
+
+	if isTextile {
+		b.WriteString("h2. 調査リクエスト\n\n")
+		if reason := strings.TrimSpace(req.Reason); reason != "" {
+			b.WriteString("h3. 調査したい理由・背景\n\n")
+			b.WriteString(reason)
+			b.WriteString("\n\n")
+		}
+		if ref := strings.TrimSpace(req.ReferenceURL); ref != "" {
+			b.WriteString("h3. 参考URL\n\n")
+			b.WriteString(ref)
+			b.WriteString("\n\n")
+		}
+		if requester := strings.TrimSpace(req.Requester); requester != "" {
+			b.WriteString(fmt.Sprintf("* リクエスト者: %s\n", requester))
+		}
+		b.WriteString("* 起票元: Redmine Tech Radar\n")
+		return b.String()
+	}
+
 	b.WriteString("## 調査リクエスト\n\n")
 	if reason := strings.TrimSpace(req.Reason); reason != "" {
 		b.WriteString("### 調査したい理由・背景\n")

@@ -7,6 +7,21 @@ server:
   listen: "127.0.0.1:8080"
   base_path: ""
   title: "IT Trend Tech Radar"
+  # Default radar color theme: "default", "ocean", "forest", "monochrome", "dark"
+  default_theme: "default"
+  # Optional custom hex colors (#RGB or #RRGGBB). Uncomment to override preset colors.
+  # radar_colors:
+  #   ring_backgrounds: ["#dbeafe", "#e2e8f0", "#f1f5f9", "#f8fafc"]
+  #   ring_stroke: "#cbd5e1"
+  #   axis_stroke: "#94a3b8"
+  #   label_color: "#0f172a"
+  #   investigated_fill: "#10b981"
+  #   investigated_stroke: "#065f46"
+  #   investigating_fill: "#f59e0b"
+  #   investigating_stroke: "#92400e"
+  #   uninvestigated_fill: "#ffffff"
+  #   uninvestigated_stroke: "#64748b"
+  #   selected_stroke: "#2563eb"
 
 # Set true to run with built-in sample data (no Redmine connection required).
 demo_mode: false
@@ -16,6 +31,8 @@ redmine:
   api_key: ""
   project_id: "tech-trends"
   tracker_id: 1
+  # Ticket text formatting: "auto" (detect Markdown/Textile), "markdown", or "textile"
+  text_formatting: "auto"
   timeout_seconds: 15
   cache_ttl_seconds: 300
   allow_create: true

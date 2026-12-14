@@ -93,7 +93,7 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 				UpdatedOn:           now.Add(-96 * time.Hour),
 				RedmineURL:          "https://redmine.example.local/issues/104",
 			},
-			Description: "## 調査概要\n社内Webアプリごとに認証機能を実装するリスクを避けるため、IIS + ARR によるリバースプロキシ構成を検証。\n\n### 結論\nADアカウントによるWindows認証とSSL証明書管理を一元化でき、セキュリティ・運用両面で **Adopt**。",
+			Description: "h2. 調査概要（Textile記法サンプル）\n\n社内Webアプリごとに認証機能を実装するリスクを避けるため、*IIS + ARR* によるリバースプロキシ構成を検証。\n\nh3. 評価項目\n\n|_. 項目 |_. 評価 |_. 備考 |\n| Windows認証 (AD連携) | ◎ | アプリ側コード変更不要 |\n| SSL証明書管理 | ◎ | IISで一元管理可能 |\n\n* 設定ファイルは @web.config@ に配置\n* 参考: \"Microsoft IIS ARR 公式ドキュメント\":https://learn.microsoft.com/\n\nbq. セキュリティ・運用両面で *Adopt* 推奨。",
 			Author:      "渡辺",
 			AssignedTo:  "渡辺",
 		},
@@ -261,7 +261,7 @@ func (d *DemoProvider) CreateItem(_ context.Context, req model.CreateItemRequest
 		quadrantID = d.cfg.Mapping.Quadrants[0].ID
 	}
 	outerRing := d.cfg.Mapping.Rings[len(d.cfg.Mapping.Rings)-1].ID
-	desc := buildRequestDescription(req)
+	desc := buildRequestDescription(req, d.cfg.Redmine.TextFormatting)
 
 	detail := model.TechItemDetail{
 		TechItem: model.TechItem{
