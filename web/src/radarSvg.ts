@@ -29,18 +29,19 @@ function formatViewBox(vb: ViewBoxTuple): string {
   return `${vb[0].toFixed(1)} ${vb[1].toFixed(1)} ${vb[2].toFixed(1)} ${vb[3].toFixed(1)}`;
 }
 
-function animateViewBox(svg: SVGSVGElement, from: ViewBoxTuple, to: ViewBoxTuple, durationMs = 360): void {
+function animateViewBox(svg: SVGSVGElement, from: ViewBoxTuple, to: ViewBoxTuple, durationMs = 380): void {
   if (activeAnimFrame !== null) {
     cancelAnimationFrame(activeAnimFrame);
     activeAnimFrame = null;
   }
 
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const same =
     Math.abs(from[0] - to[0]) < 0.5 &&
     Math.abs(from[1] - to[1]) < 0.5 &&
     Math.abs(from[2] - to[2]) < 0.5 &&
     Math.abs(from[3] - to[3]) < 0.5;
-  if (same) {
+  if (reducedMotion || same) {
     currentViewBox = [...to];
     svg.setAttribute('viewBox', formatViewBox(to));
     return;
@@ -136,13 +137,21 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
   const embeddedStyle = el('style');
   embeddedStyle.textContent = `
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; }
-    .radar-ring-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; }
-    .radar-quadrant-label { font-size: 13px; font-weight: 700; cursor: pointer; transition: opacity 0.25s ease; }
-    .radar-quadrant-label:hover { text-decoration: underline; }
-    .radar-blip { cursor: pointer; transition: opacity 0.25s ease, transform 0.2s ease; }
-    .radar-blip.is-dimmed { opacity: 0.16; }
-    .radar-blip.is-out-of-focus { opacity: 0.05; pointer-events: none; }
-    .radar-blip-label { font-size: 11px; font-weight: 600; paint-order: stroke; stroke-width: 3px; stroke-linejoin: round; }
+    .radar-ring-label { font-size: 12px; font-weight: 500; }
+    .radar-quadrant-label { font-size: 13px; font-weight: 600; cursor: pointer; transition: opacity 0.2s ease; }
+    .radar-quadrant-label:hover { opacity: 0.72; }
+    .radar-blip { cursor: pointer; transition: opacity 0.24s ease; }
+    .radar-blip:focus-visible { outline: none; }
+    .radar-blip .focus-ring { opacity: 0; transition: opacity 0.18s ease; }
+    .radar-blip:focus-visible .focus-ring,
+    .radar-blip.is-hovered .focus-ring,
+    .radar-blip.is-selected .focus-ring { opacity: 1; }
+    .radar-blip.is-dimmed { opacity: 0.18; }
+    .radar-blip.is-out-of-focus { opacity: 0.04; pointer-events: none; }
+    .radar-blip-label { font-size: 12px; font-weight: 500; paint-order: stroke; stroke-width: 3px; stroke-linejoin: round; }
+    @media (prefers-reduced-motion: reduce) {
+      .radar-blip, .radar-blip .focus-ring { transition: none; }
+    }
   `;
   svg.appendChild(embeddedStyle);
 
@@ -159,28 +168,28 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
         r,
         fill: theme.ringBackgrounds[i % theme.ringBackgrounds.length],
         stroke: theme.ringStroke,
-        'stroke-width': 1.25,
+        'stroke-width': 1,
       })
     );
   }
 
-  // Draw quadrant divider lines.
+  // Draw soft dashed quadrant divider lines.
   const qCount = Math.max(1, Math.min(4, quadrants.length));
   if (qCount >= 2) {
-    svg.appendChild(el('line', { x1: cx - maxR, y1: cy, x2: cx + maxR, y2: cy, stroke: theme.axisStroke, 'stroke-width': 1.25 }));
+    svg.appendChild(el('line', { x1: cx - maxR, y1: cy, x2: cx + maxR, y2: cy, stroke: theme.axisStroke, 'stroke-width': 1, 'stroke-dasharray': '4 4' }));
   }
   if (qCount >= 3) {
-    svg.appendChild(el('line', { x1: cx, y1: cy - maxR, x2: cx, y2: cy + maxR, stroke: theme.axisStroke, 'stroke-width': 1.25 }));
+    svg.appendChild(el('line', { x1: cx, y1: cy - maxR, x2: cx, y2: cy + maxR, stroke: theme.axisStroke, 'stroke-width': 1, 'stroke-dasharray': '4 4' }));
   }
 
-  // Ring labels placed on the visible horizontal axis (left side when zoomed into Q2/Q3, right side otherwise).
+  // Ring labels in soft sentence-case along the visible horizontal axis.
   const showLeftRingLabels = zoomedIdx === 2 || zoomedIdx === 3;
   rings.forEach((ring, idx) => {
     const innerR = ringStep * idx;
     const outerR = ringStep * (idx + 1);
     const midR = (innerR + outerR) / 2;
     const labelX = showLeftRingLabels ? cx - midR : cx + midR;
-    const labelY = zoomedIdx === 1 || zoomedIdx === 2 ? cy + 14 : cy - 6;
+    const labelY = zoomedIdx === 1 || zoomedIdx === 2 ? cy + 16 : cy - 8;
     const label = el('text', {
       x: labelX,
       y: labelY,
@@ -188,7 +197,7 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
       class: 'radar-ring-label',
       fill: theme.ringLabelColor,
     });
-    label.textContent = ring.name.toUpperCase();
+    label.textContent = ring.name;
     svg.appendChild(label);
   });
 
@@ -275,21 +284,22 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
         class: classes.join(' '),
         tabindex: isOutOfFocus ? '-1' : '0',
         role: 'button',
+        'data-blip-id': item.id,
         'aria-label': `${item.name} (${item.redmineStatusName})`,
       });
 
-      if (isSelected) {
-        g.appendChild(
-          el('circle', {
-            cx: 0,
-            cy: 0,
-            r: 15,
-            fill: 'none',
-            stroke: theme.selectedStroke,
-            'stroke-width': 2.5,
-          })
-        );
-      }
+      g.appendChild(
+        el('circle', {
+          cx: 0,
+          cy: 0,
+          r: 16,
+          fill: theme.selectedStroke,
+          'fill-opacity': '0.16',
+          stroke: theme.selectedStroke,
+          'stroke-width': 1.5,
+          class: 'focus-ring',
+        })
+      );
 
       if (style.shape === 'diamond') {
         g.appendChild(

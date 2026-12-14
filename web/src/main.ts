@@ -29,6 +29,7 @@ interface AppState {
   themeId: string;
   liveThemeOverride: RadarTheme | null;
   colorPickerOpen: boolean;
+  menuOpen: boolean;
   zoomedQuadrantId: string | null;
   selectedId: number | null;
   selectedDetail: TechItemDetail | null;
@@ -123,6 +124,7 @@ const state: AppState = {
   themeId: localStorage.getItem(THEME_STORAGE_KEY) || '',
   liveThemeOverride: null,
   colorPickerOpen: false,
+  menuOpen: false,
   zoomedQuadrantId: null,
   selectedId: null,
   selectedDetail: null,
@@ -138,9 +140,21 @@ applyUiTheme(state.uiTheme);
 document.documentElement.lang = state.lang;
 
 const appRoot = document.getElementById('app')!;
+let toastTimer: number | null = null;
 
 function msg(): Messages {
   return getMessages(state.lang);
+}
+
+function showToast(text: string): void {
+  const el = document.getElementById('app-toast')!;
+  el.textContent = text;
+  el.classList.add('is-visible');
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    el.classList.remove('is-visible');
+    toastTimer = null;
+  }, 1800);
 }
 
 function syncUrlParams(): void {
@@ -288,28 +302,56 @@ function movementBadgeHtml(m: Movement, isNew: boolean, isRecentlyUpdated: boole
   return parts.join(' ');
 }
 
+function highlightRadarBlip(id: number | null): void {
+  document.querySelectorAll<SVGGElement>('.radar-blip').forEach((g) => {
+    g.classList.toggle('is-hovered', id !== null && Number(g.dataset.blipId) === id);
+  });
+}
+
 function buildShell(): void {
   appRoot.innerHTML = `
     <header class="app-header">
       <div class="header-left">
+        <span class="brand-mark" aria-hidden="true">◎</span>
         <h1 class="app-title" id="app-title">Redmine Tech Radar</h1>
-        <span class="demo-badge" id="demo-badge" style="display:none">DEMO MODE</span>
+        <span class="demo-badge" id="demo-badge" style="display:none">DEMO</span>
+        <div class="header-progress" id="header-progress" style="display:none"></div>
         <span class="user-pill" id="current-user-pill" style="display:none"></span>
       </div>
       <div class="header-actions">
-        <button class="btn btn-sm" id="btn-toggle-lang" type="button" title="Switch language (JA / EN)"></button>
-        <button class="btn btn-sm" id="btn-toggle-ui-theme" type="button" title="Toggle light/dark mode"></button>
-        <button class="btn btn-sm" id="btn-get-skill" type="button"></button>
-        <button class="btn" id="btn-refresh" type="button"></button>
+        <div class="menu-wrap">
+          <button class="btn" id="btn-menu" type="button" aria-haspopup="true" aria-expanded="false">
+            <span id="btn-menu-label"></span>
+            <span class="muted" aria-hidden="true">▾</span>
+          </button>
+          <div class="menu-popover" id="menu-popover" role="menu">
+            <div class="menu-section-label" id="menu-sec-export"></div>
+            <button class="menu-item" id="btn-export-png" type="button" role="menuitem"></button>
+            <button class="menu-item" id="btn-export-svg" type="button" role="menuitem"></button>
+            <button class="menu-item" id="btn-export-md" type="button" role="menuitem"></button>
+            <button class="menu-item" id="btn-export-csv" type="button" role="menuitem"></button>
+            <div class="menu-divider"></div>
+            <div class="menu-section-label" id="menu-sec-tools"></div>
+            <button class="menu-item" id="btn-get-skill" type="button" role="menuitem"></button>
+            <div class="menu-select-row">
+              <span id="theme-picker-label"></span>
+              <select id="theme-select"></select>
+            </div>
+            <button class="menu-item" id="btn-toggle-picker" type="button" role="menuitem"></button>
+            <button class="menu-item" id="btn-refresh" type="button" role="menuitem"></button>
+            <div class="menu-divider"></div>
+            <button class="menu-item" id="btn-toggle-ui-theme" type="button" role="menuitem"></button>
+            <button class="menu-item" id="btn-toggle-lang" type="button" role="menuitem"></button>
+          </div>
+        </div>
         <button class="btn btn-primary" id="btn-open-create" type="button" style="display:none"></button>
       </div>
     </header>
 
-    <section class="summary-bar" id="summary-bar" style="display:none"></section>
-    <div id="global-error" style="max-width:1440px;margin:12px auto 0;padding:0 24px;display:none"></div>
+    <div id="global-error" style="max-width:1480px;margin:8px auto 0;padding:0 28px;display:none"></div>
 
     <main class="layout">
-      <aside class="card sidebar">
+      <aside class="sidebar">
         <input
           id="search-input"
           class="search-input"
@@ -317,13 +359,13 @@ function buildShell(): void {
           autocomplete="off"
         />
         <div class="status-chips" id="status-chips"></div>
-        <div class="filter-row">
-          <select id="quadrant-filter" class="select-input"></select>
-          <select id="ring-filter" class="select-input"></select>
+        <div class="filter-strip">
+          <select id="quadrant-filter" class="select-pill"></select>
+          <select id="ring-filter" class="select-pill"></select>
         </div>
-        <div class="filter-row">
-          <select id="tag-filter" class="select-input"></select>
-          <select id="sort-select" class="select-input"></select>
+        <div class="filter-strip">
+          <select id="tag-filter" class="select-pill"></select>
+          <select id="sort-select" class="select-pill"></select>
         </div>
         <div class="list-meta">
           <span id="result-count"></span>
@@ -332,30 +374,13 @@ function buildShell(): void {
         <div class="item-list" id="item-list"></div>
       </aside>
 
-      <section class="card radar-panel">
-        <div class="legend-bar">
+      <section class="radar-stage">
+        <div class="stage-header">
+          <div id="zoom-controls"></div>
           <div class="legend-items" id="legend-items">
             <span class="legend-item"><span class="legend-dot circle" id="legend-dot-investigated"></span><span id="legend-text-investigated"></span></span>
             <span class="legend-item"><span class="legend-dot diamond" id="legend-dot-investigating"></span><span id="legend-text-investigating"></span></span>
             <span class="legend-item"><span class="legend-dot hollow" id="legend-dot-uninvestigated"></span><span id="legend-text-uninvestigated"></span></span>
-            <span class="muted" id="legend-move-text" style="font-size:0.76rem"></span>
-          </div>
-          <div class="toolbar-group">
-            <label class="theme-picker">
-              <span id="theme-picker-label"></span>
-              <select id="theme-select"></select>
-            </label>
-            <button class="btn btn-sm" id="btn-toggle-picker" type="button"></button>
-          </div>
-        </div>
-
-        <div class="radar-toolbar">
-          <div class="toolbar-group" id="zoom-controls"></div>
-          <div class="toolbar-group">
-            <button class="btn btn-sm" id="btn-export-svg" type="button"></button>
-            <button class="btn btn-sm" id="btn-export-png" type="button"></button>
-            <button class="btn btn-sm" id="btn-export-md" type="button"></button>
-            <button class="btn btn-sm" id="btn-export-csv" type="button"></button>
           </div>
         </div>
 
@@ -365,17 +390,18 @@ function buildShell(): void {
     </main>
 
     <div class="tooltip" id="radar-tooltip"></div>
+    <div class="toast" id="app-toast" role="status" aria-live="polite"></div>
 
     <div class="drawer-backdrop" id="detail-drawer-backdrop">
       <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
         <div class="drawer-header">
           <div>
             <h2 id="drawer-title" style="margin:0;font-size:1.15rem"></h2>
-            <div id="drawer-subtitle" class="muted" style="font-size:0.8rem;margin-top:2px"></div>
+            <div id="drawer-subtitle" class="muted" style="font-size:0.78rem;margin-top:3px"></div>
           </div>
           <div style="display:flex;gap:6px;align-items:center">
-            <button class="btn" id="btn-copy-link" type="button"></button>
-            <button class="btn" id="btn-close-drawer" type="button"></button>
+            <button class="btn btn-sm" id="btn-copy-link" type="button"></button>
+            <button class="btn btn-sm" id="btn-close-drawer" type="button"></button>
           </div>
         </div>
         <div class="drawer-body" id="drawer-body"></div>
@@ -390,7 +416,7 @@ function buildShell(): void {
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
         <div class="modal-header">
           <h2 id="create-modal-title" style="margin:0;font-size:1.05rem"></h2>
-          <button class="btn" id="btn-close-modal" type="button"></button>
+          <button class="btn btn-sm" id="btn-close-modal" type="button"></button>
         </div>
         <form class="modal-body" id="create-form">
           <div id="create-error" class="error-banner" style="display:none"></div>
@@ -432,7 +458,10 @@ function applyStaticTranslations(): void {
   const t = msg();
   document.documentElement.lang = state.lang;
 
-  document.getElementById('btn-toggle-lang')!.textContent = state.lang === 'ja' ? 'EN' : '日本語';
+  document.getElementById('btn-menu-label')!.textContent = t.menuBtn;
+  document.getElementById('menu-sec-export')!.textContent = t.menuSectionExport;
+  document.getElementById('menu-sec-tools')!.textContent = t.menuSectionTools;
+  document.getElementById('btn-toggle-lang')!.textContent = state.lang === 'ja' ? 'Language: English' : '表示言語: 日本語';
   document.getElementById('btn-toggle-ui-theme')!.textContent =
     state.uiTheme === 'dark' ? `☀ ${t.uiThemeLight}` : `🌙 ${t.uiThemeDark}`;
   document.getElementById('btn-get-skill')!.textContent = t.getSkill;
@@ -452,8 +481,6 @@ function applyStaticTranslations(): void {
   document.getElementById('legend-text-investigated')!.textContent = statusLabel('investigated');
   document.getElementById('legend-text-investigating')!.textContent = statusLabel('investigating');
   document.getElementById('legend-text-uninvestigated')!.textContent = statusLabel('uninvestigated');
-  document.getElementById('legend-move-text')!.innerHTML =
-    `(<span style="color:#059669;font-weight:700">▲</span>${escapeHtml(t.moveUp)} / <span style="color:#dc2626;font-weight:700">▼</span>${escapeHtml(t.moveDown)} / <span style="color:#2563eb;font-weight:700">●</span>${escapeHtml(t.moveNew)})`;
 
   document.getElementById('theme-picker-label')!.textContent = t.themeLabel;
   document.getElementById('btn-toggle-picker')!.textContent = t.colorPickerBtn;
@@ -480,10 +507,30 @@ function applyStaticTranslations(): void {
   document.getElementById('btn-submit-create')!.textContent = state.creating ? t.submittingCreate : t.submitCreate;
 }
 
+function setMenuOpen(open: boolean): void {
+  state.menuOpen = open;
+  const pop = document.getElementById('menu-popover')!;
+  const btn = document.getElementById('btn-menu')!;
+  pop.classList.toggle('is-open', open);
+  btn.setAttribute('aria-expanded', String(open));
+}
+
 function bindEvents(): void {
+  document.getElementById('btn-menu')!.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setMenuOpen(!state.menuOpen);
+  });
+  document.getElementById('menu-popover')!.addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+  document.addEventListener('click', () => {
+    if (state.menuOpen) setMenuOpen(false);
+  });
+
   document.getElementById('btn-toggle-lang')!.addEventListener('click', () => {
     state.lang = state.lang === 'ja' ? 'en' : 'ja';
     saveLang(state.lang);
+    setMenuOpen(false);
     applyStaticTranslations();
     renderContent();
     renderDrawer();
@@ -492,18 +539,22 @@ function bindEvents(): void {
   document.getElementById('btn-toggle-ui-theme')!.addEventListener('click', () => {
     state.uiTheme = state.uiTheme === 'dark' ? 'light' : 'dark';
     applyUiTheme(state.uiTheme);
-    // Sync radar palette automatically when user hasn't picked a specific custom palette
     if (!state.themeId || state.themeId === 'default' || state.themeId === 'dark') {
       state.themeId = state.uiTheme === 'dark' ? 'dark' : 'default';
       state.liveThemeOverride = null;
       localStorage.setItem(THEME_STORAGE_KEY, state.themeId);
     }
+    setMenuOpen(false);
     applyStaticTranslations();
     renderContent();
   });
 
   document.getElementById('btn-get-skill')!.addEventListener('click', () => {
-    if (state.data) downloadSkillMarkdown(state.data);
+    setMenuOpen(false);
+    if (state.data) {
+      downloadSkillMarkdown(state.data);
+      showToast('SKILL.md downloaded');
+    }
   });
 
   const searchInput = document.getElementById('search-input') as HTMLInputElement;
@@ -550,6 +601,7 @@ function bindEvents(): void {
   });
 
   document.getElementById('btn-toggle-picker')!.addEventListener('click', () => {
+    setMenuOpen(false);
     state.colorPickerOpen = !state.colorPickerOpen;
     if (state.colorPickerOpen && !state.liveThemeOverride) {
       const base = getActiveTheme();
@@ -578,28 +630,27 @@ function bindEvents(): void {
   };
 
   document.getElementById('btn-export-svg')!.addEventListener('click', () => {
+    setMenuOpen(false);
     const svg = document.querySelector<SVGSVGElement>('#radar-canvas svg');
     if (svg) downloadRadarSvg(svg, buildExportOpts());
   });
 
   document.getElementById('btn-export-png')!.addEventListener('click', async () => {
+    setMenuOpen(false);
     const svg = document.querySelector<SVGSVGElement>('#radar-canvas svg');
     if (!svg) return;
-    const btn = document.getElementById('btn-export-png')!;
-    btn.textContent = msg().exportPngGenerating;
+    showToast(msg().exportPngGenerating);
     try {
       await downloadRadarPng(svg, buildExportOpts());
     } catch (e) {
       state.error = e instanceof Error ? e.message : 'PNG export failed';
       renderContent();
-    } finally {
-      btn.textContent = msg().exportPng;
     }
   });
 
   document.getElementById('btn-export-md')!.addEventListener('click', async () => {
+    setMenuOpen(false);
     const t = msg();
-    const btn = document.getElementById('btn-export-md')!;
     const md = buildMarkdownTable(getFilteredItems(), {
       quadrantName,
       ringName,
@@ -610,19 +661,14 @@ function bindEvents(): void {
     });
     try {
       await navigator.clipboard.writeText(md);
-      btn.textContent = t.copied;
-      setTimeout(() => {
-        btn.textContent = msg().exportMd;
-      }, 1500);
+      showToast(t.copied);
     } catch {
-      btn.textContent = t.copyFailed;
-      setTimeout(() => {
-        btn.textContent = msg().exportMd;
-      }, 1500);
+      showToast(t.copyFailed);
     }
   });
 
   document.getElementById('btn-export-csv')!.addEventListener('click', () => {
+    setMenuOpen(false);
     const t = msg();
     downloadCsv(getFilteredItems(), {
       quadrantName,
@@ -635,6 +681,7 @@ function bindEvents(): void {
   });
 
   document.getElementById('btn-refresh')!.addEventListener('click', async () => {
+    setMenuOpen(false);
     try {
       await refreshRadarCache();
       await loadRadarData();
@@ -650,18 +697,11 @@ function bindEvents(): void {
 
   document.getElementById('btn-copy-link')!.addEventListener('click', async () => {
     const t = msg();
-    const btn = document.getElementById('btn-copy-link')!;
     try {
       await navigator.clipboard.writeText(window.location.href);
-      btn.textContent = t.copied;
-      setTimeout(() => {
-        btn.textContent = msg().copyUrl;
-      }, 1500);
+      showToast(t.copied);
     } catch {
-      btn.textContent = t.copyFailed;
-      setTimeout(() => {
-        btn.textContent = msg().copyUrl;
-      }, 1500);
+      showToast(t.copyFailed);
     }
   });
 
@@ -712,7 +752,8 @@ function bindEvents(): void {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (state.createModalOpen) closeCreateModal();
+      if (state.menuOpen) setMenuOpen(false);
+      else if (state.createModalOpen) closeCreateModal();
       else if (state.selectedId !== null) closeDrawer();
     }
   });
@@ -905,7 +946,7 @@ function renderDrawer(): void {
     detail && detail.journals.length > 0
       ? `
         <div class="journals-section">
-          <h3 style="margin:0 0 10px;font-size:0.95rem">${escapeHtml(t.journalsTitle(detail.journals.length))}</h3>
+          <h3 style="margin:0 0 10px;font-size:0.92rem">${escapeHtml(t.journalsTitle(detail.journals.length))}</h3>
           ${detail.journals
             .map(
               (j) => `
@@ -925,7 +966,7 @@ function renderDrawer(): void {
     detail && detail.attachments && detail.attachments.length > 0
       ? `
         <div class="attachments-section">
-          <h3 style="margin:0 0 8px;font-size:0.95rem">${escapeHtml(t.attachmentsTitle(detail.attachments.length))}</h3>
+          <h3 style="margin:0 0 8px;font-size:0.92rem">${escapeHtml(t.attachmentsTitle(detail.attachments.length))}</h3>
           ${detail.attachments
             .map(
               (a) => `
@@ -948,7 +989,7 @@ function renderDrawer(): void {
     detail && detail.relations && detail.relations.length > 0
       ? `
         <div class="attachments-section">
-          <h3 style="margin:0 0 8px;font-size:0.95rem">${escapeHtml(t.relationsTitle(detail.relations.length))}</h3>
+          <h3 style="margin:0 0 8px;font-size:0.92rem">${escapeHtml(t.relationsTitle(detail.relations.length))}</h3>
           ${detail.relations
             .map((rel) => {
               const titleText = rel.name ? `#${rel.id} ${rel.name}` : `#${rel.id}`;
@@ -1034,8 +1075,8 @@ function showTooltip(item: TechItem | null, event?: MouseEvent): void {
   tip.classList.add('is-visible');
 }
 
-function renderSummaryBar(): void {
-  const el = document.getElementById('summary-bar')!;
+function renderHeaderProgress(): void {
+  const el = document.getElementById('header-progress')!;
   if (!state.data || state.data.items.length === 0) {
     el.style.display = 'none';
     return;
@@ -1044,29 +1085,17 @@ function renderSummaryBar(): void {
   const total = state.data.items.length;
   const done = state.data.items.filter((i) => i.investigationStatus === 'investigated').length;
   const wip = state.data.items.filter((i) => i.investigationStatus === 'investigating').length;
-  const todo = total - done - wip;
-  const recent = state.data.items.filter((i) => i.isNew || i.isRecentlyUpdated).length;
   const donePct = Math.round((done / total) * 100);
   const wipPct = Math.round((wip / total) * 100);
 
-  el.style.display = 'block';
+  el.style.display = 'inline-flex';
   el.innerHTML = `
-    <div class="summary-inner">
-      <div class="summary-stats">
-        <strong>${escapeHtml(t.summaryTotal(total))}</strong>
-        <span>${escapeHtml(statusLabel('investigated'))}: <strong>${done}</strong></span>
-        <span>${escapeHtml(statusLabel('investigating'))}: <strong>${wip}</strong></span>
-        <span>${escapeHtml(statusLabel('uninvestigated'))}: <strong>${todo}</strong></span>
-        <span class="muted">${escapeHtml(t.summaryRecent(state.data.recentDays, recent))}</span>
-      </div>
-      <div class="progress-wrap">
-        <span class="muted"><strong>${escapeHtml(t.summaryRate(donePct))}</strong></span>
-        <div class="progress-track">
-          <div class="progress-seg-done" style="width:${donePct}%"></div>
-          <div class="progress-seg-wip" style="width:${wipPct}%"></div>
-        </div>
-      </div>
-    </div>
+    <span><strong>${total}</strong></span>
+    <span class="progress-track">
+      <span class="progress-seg-done" style="width:${donePct}%"></span>
+      <span class="progress-seg-wip" style="width:${wipPct}%"></span>
+    </span>
+    <span>${escapeHtml(t.summaryRate(donePct))}</span>
   `;
 }
 
@@ -1093,7 +1122,7 @@ function renderFilters(): void {
     .map(
       (c) => `
       <button type="button" class="chip${state.statusFilter === c.id ? ' is-active' : ''}" data-status="${c.id}">
-        ${escapeHtml(c.label)} <span>(${c.count})</span>
+        ${escapeHtml(c.label)} <span>${c.count}</span>
       </button>`
     )
     .join('');
@@ -1154,7 +1183,7 @@ function renderContent(): void {
     userPill.style.display = 'none';
   }
 
-  renderSummaryBar();
+  renderHeaderProgress();
   renderFilters();
 
   const filtered = getFilteredItems();
@@ -1184,46 +1213,26 @@ function renderContent(): void {
     listEl.innerHTML = filtered
       .map(
         (item) => `
-        <div class="item-row${state.selectedId === item.id ? ' is-selected' : ''}" data-item-id="${item.id}" role="button" tabindex="0">
-          <div class="item-row-top">
-            <span class="item-name">${escapeHtml(item.name)} ${movementBadgeHtml(item.movement, item.isNew, item.isRecentlyUpdated)}</span>
-            <span class="status-badge status-${item.investigationStatus}">${escapeHtml(statusLabel(item.investigationStatus))}</span>
+        <button type="button" class="item-row${state.selectedId === item.id ? ' is-selected' : ''}" data-item-id="${item.id}">
+          <span class="row-dot ${item.investigationStatus}" title="${escapeHtml(statusLabel(item.investigationStatus))}"></span>
+          <div class="row-main">
+            <div class="item-row-top">
+              <span class="item-name">${escapeHtml(item.name)}</span>
+              <span class="ring-pill">${escapeHtml(ringName(item.ringId))}</span>
+            </div>
+            <p class="item-summary">${escapeHtml(item.summary || t.noSummary)}</p>
           </div>
-          <p class="item-summary">${escapeHtml(item.summary || t.noSummary)}</p>
-          <div class="item-tags" style="flex-wrap:wrap;align-items:center">
-            <span class="ring-pill">${escapeHtml(ringName(item.ringId))}</span>
-            <span>${escapeHtml(quadrantName(item.quadrantId))}</span>
-            ${item.votes > 0 ? `<span class="ring-pill">+${item.votes}</span>` : ''}
-            ${(item.tags ?? [])
-              .slice(0, 3)
-              .map((tag) => `<button type="button" class="tag-pill" data-list-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`)
-              .join('')}
-          </div>
-        </div>`
+        </button>`
       )
       .join('');
 
-    listEl.querySelectorAll<HTMLElement>('[data-item-id]').forEach((row) => {
-      const open = () => {
-        const id = Number(row.dataset.itemId);
+    listEl.querySelectorAll<HTMLButtonElement>('[data-item-id]').forEach((row) => {
+      const id = Number(row.dataset.itemId);
+      row.addEventListener('mouseenter', () => highlightRadarBlip(id));
+      row.addEventListener('mouseleave', () => highlightRadarBlip(null));
+      row.addEventListener('click', () => {
         const item = state.data?.items.find((i) => i.id === id);
         if (item) void selectItem(item);
-      };
-      row.addEventListener('click', open);
-      row.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          open();
-        }
-      });
-    });
-
-    listEl.querySelectorAll<HTMLButtonElement>('[data-list-tag]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        state.tagFilter = btn.dataset.listTag ?? 'all';
-        syncUrlParams();
-        renderContent();
       });
     });
   }
@@ -1237,7 +1246,6 @@ function renderContent(): void {
     .map((id) => `<option value="${escapeHtml(id)}"${baseThemeId === id ? ' selected' : ''}>${escapeHtml(themeDisplayName(id))}</option>`)
     .join('');
 
-  // Modern segmented quadrant zoom switcher
   const zoomEl = document.getElementById('zoom-controls')!;
   zoomEl.innerHTML = `
     <div class="zoom-tabs" role="tablist">
@@ -1263,15 +1271,9 @@ function renderContent(): void {
   renderColorPicker(activeTheme);
 
   const dotInv = document.getElementById('legend-dot-investigated');
-  if (dotInv) {
-    dotInv.style.background = activeTheme.investigatedFill;
-    dotInv.style.borderColor = activeTheme.investigatedStroke;
-  }
+  if (dotInv) dotInv.style.background = activeTheme.investigatedFill;
   const dotIng = document.getElementById('legend-dot-investigating');
-  if (dotIng) {
-    dotIng.style.background = activeTheme.investigatingFill;
-    dotIng.style.borderColor = activeTheme.investigatingStroke;
-  }
+  if (dotIng) dotIng.style.background = activeTheme.investigatingFill;
   const dotUn = document.getElementById('legend-dot-uninvestigated');
   if (dotUn) {
     dotUn.style.background = activeTheme.uninvestigatedFill;
@@ -1327,10 +1329,10 @@ function renderColorPicker(theme: RadarTheme): void {
 
   const yamlText = buildRadarColorsYaml(theme);
   const fields: Array<{ key: string; label: string; value: string }> = [
-    { key: 'ring0', label: t.pickerRing1, value: theme.ringBackgrounds[0] || '#dbeafe' },
-    { key: 'ring1', label: t.pickerRing2, value: theme.ringBackgrounds[1] || '#e2e8f0' },
-    { key: 'ring2', label: t.pickerRing3, value: theme.ringBackgrounds[2] || '#f1f5f9' },
-    { key: 'ring3', label: t.pickerRing4, value: theme.ringBackgrounds[3] || '#f8fafc' },
+    { key: 'ring0', label: t.pickerRing1, value: theme.ringBackgrounds[0] || '#e6f0fb' },
+    { key: 'ring1', label: t.pickerRing2, value: theme.ringBackgrounds[1] || '#eff5fc' },
+    { key: 'ring2', label: t.pickerRing3, value: theme.ringBackgrounds[2] || '#f6f9fd' },
+    { key: 'ring3', label: t.pickerRing4, value: theme.ringBackgrounds[3] || '#fbfcfe' },
     { key: 'ringStroke', label: t.pickerRingStroke, value: theme.ringStroke },
     { key: 'axisStroke', label: t.pickerAxisStroke, value: theme.axisStroke },
     { key: 'blipLabelColor', label: t.pickerLabelColor, value: theme.blipLabelColor },
@@ -1341,7 +1343,7 @@ function renderColorPicker(theme: RadarTheme): void {
 
   panel.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-      <strong style="font-size:0.86rem">${escapeHtml(t.pickerTitle)}</strong>
+      <strong style="font-size:0.84rem">${escapeHtml(t.pickerTitle)}</strong>
       <div class="toolbar-group">
         <button type="button" class="btn btn-sm" id="btn-picker-reset">${escapeHtml(t.pickerReset)}</button>
         <button type="button" class="btn btn-sm btn-primary" id="btn-picker-copy">${escapeHtml(t.pickerCopyYaml)}</button>
@@ -1394,15 +1396,11 @@ function renderColorPicker(theme: RadarTheme): void {
   });
 
   document.getElementById('btn-picker-copy')?.addEventListener('click', async () => {
-    const btn = document.getElementById('btn-picker-copy')!;
     try {
       await navigator.clipboard.writeText(buildRadarColorsYaml(getActiveTheme()));
-      btn.textContent = msg().copied;
-      setTimeout(() => {
-        btn.textContent = msg().pickerCopyYaml;
-      }, 1500);
+      showToast(msg().copied);
     } catch {
-      btn.textContent = msg().copyFailed;
+      showToast(msg().copyFailed);
     }
   });
 }
