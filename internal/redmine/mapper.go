@@ -21,7 +21,7 @@ func mapIssueToItem(cfg *config.Config, iss redmineIssue) model.TechItem {
 	isNew := !created.IsZero() && created.After(recentCutoff)
 	isRecentlyUpdated := !isNew && !updated.IsZero() && updated.After(recentCutoff)
 
-	movement := resolveMovement(cfg, iss, isNew)
+	movement := resolveMovement(isNew)
 	tags := extractTags(cfg, iss)
 	votes := extractVotes(cfg, iss)
 
@@ -46,7 +46,7 @@ func mapIssueToItem(cfg *config.Config, iss redmineIssue) model.TechItem {
 
 func mapIssueToDetail(cfg *config.Config, iss redmineIssue) model.TechItemDetail {
 	item := mapIssueToItem(cfg, iss)
-	if cfg.Mapping.MovementFieldID <= 0 && cfg.Mapping.RingFieldID > 0 && len(iss.Journals) > 0 {
+	if cfg.Mapping.RingFieldID > 0 && len(iss.Journals) > 0 {
 		cutoff := time.Now().Add(-time.Duration(cfg.Server.RecentDays) * 24 * time.Hour)
 		if mv := detectRingMovementFromJournals(cfg, iss.Journals, item.RingID, cutoff); mv != model.MovementNone {
 			item.Movement = mv
@@ -179,20 +179,7 @@ func customFieldString(fields []redmineCustomField, id int) string {
 	return ""
 }
 
-func resolveMovement(cfg *config.Config, iss redmineIssue, isNew bool) model.Movement {
-	if cfg.Mapping.MovementFieldID > 0 {
-		raw := strings.ToLower(strings.TrimSpace(customFieldString(iss.CustomFields, cfg.Mapping.MovementFieldID)))
-		switch raw {
-		case "new", "新規":
-			return model.MovementNew
-		case "up", "昇格", "moved_in", "in":
-			return model.MovementUp
-		case "down", "降格", "moved_out", "out":
-			return model.MovementDown
-		case "none", "なし", "":
-			return model.MovementNone
-		}
-	}
+func resolveMovement(isNew bool) model.Movement {
 	if isNew {
 		return model.MovementNew
 	}

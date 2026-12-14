@@ -99,7 +99,6 @@ func (c *Client) RunDiagnostics(ctx context.Context) ([]CheckResult, bool) {
 		}
 		checkCF("リングカスタムフィールド (ring_field_id)", c.cfg.Mapping.RingFieldID, true)
 		checkCF("タグカスタムフィールド (tags_field_id)", c.cfg.Mapping.TagsFieldID, false)
-		checkCF("移動カスタムフィールド (movement_field_id)", c.cfg.Mapping.MovementFieldID, false)
 		checkCF("投票数カスタムフィールド (votes_field_id)", c.cfg.Mapping.VotesFieldID, false)
 	} else {
 		results = append(results, CheckResult{

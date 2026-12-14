@@ -221,7 +221,6 @@ func (s *Server) buildRadarPayload(items []model.TechItem) model.RadarPayload {
 		QuadrantFieldID:       s.cfg.Mapping.QuadrantFieldID,
 		RingFieldID:           s.cfg.Mapping.RingFieldID,
 		TagsFieldID:           s.cfg.Mapping.TagsFieldID,
-		MovementFieldID:       s.cfg.Mapping.MovementFieldID,
 		QuadrantValues:        qValues,
 		RingValues:            rValues,
 		StatusIDs: map[string][]int{

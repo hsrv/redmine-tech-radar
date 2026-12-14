@@ -96,7 +96,6 @@ export interface RedmineSkillMeta {
   quadrantFieldId?: number;
   ringFieldId?: number;
   tagsFieldId?: number;
-  movementFieldId?: number;
   quadrantValues?: Record<string, string>;
   ringValues?: Record<string, string>;
   statusIds?: Record<string, number[]>;

@@ -60,9 +60,8 @@ type MappingConfig struct {
 	RingFieldID int           `yaml:"ring_field_id"`
 	Rings       []RingMapping `yaml:"rings"`
 
-	TagsFieldID     int `yaml:"tags_field_id"`     // optional: comma-separated or multi-value custom field
-	MovementFieldID int `yaml:"movement_field_id"` // optional: "new", "up", "down", "none"
-	VotesFieldID    int `yaml:"votes_field_id"`    // optional: integer custom field for +1 votes
+	TagsFieldID  int `yaml:"tags_field_id"`  // optional: comma-separated or multi-value custom field
+	VotesFieldID int `yaml:"votes_field_id"` // optional: integer custom field for +1 votes
 
 	Statuses StatusMappings `yaml:"statuses"`
 }

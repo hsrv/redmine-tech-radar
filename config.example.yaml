@@ -67,7 +67,6 @@ mapping:
   ring_field_id: 11
   # Optional custom field IDs (set 0 to disable)
   tags_field_id: 0       # Comma-separated string or multi-select list
-  movement_field_id: 0   # Optional: when 0, up/down movement is auto-detected from Redmine Ring change history
   votes_field_id: 0      # Integer field for "+1 気になる" votes (if 0, appends a journal note)
   rings:
     - id: "adopt"

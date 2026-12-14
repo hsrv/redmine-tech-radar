@@ -127,7 +127,6 @@ type RedmineSkillMeta struct {
 	QuadrantFieldID       int               `json:"quadrantFieldId,omitempty"`
 	RingFieldID           int               `json:"ringFieldId,omitempty"`
 	TagsFieldID           int               `json:"tagsFieldId,omitempty"`
-	MovementFieldID       int               `json:"movementFieldId,omitempty"`
 	QuadrantValues        map[string]string `json:"quadrantValues,omitempty"`
 	RingValues            map[string]string `json:"ringValues,omitempty"`
 	StatusIDs             map[string][]int  `json:"statusIds,omitempty"`

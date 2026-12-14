@@ -182,7 +182,6 @@ func DemoDiscoveryInfo() *DiscoveryInfo {
 			{ID: 10, Name: "Quadrant"},
 			{ID: 11, Name: "Ring"},
 			{ID: 12, Name: "Tags"},
-			{ID: 13, Name: "Movement"},
 			{ID: 14, Name: "Votes"},
 		},
 	}
@@ -236,7 +235,6 @@ func RenderConfigYAML(info *DiscoveryInfo) string {
 	quadrantCF := guessCF("quadrant", "象限", "カテゴリ", "category", "領域")
 	ringCF := guessCF("ring", "リング", "評価", "adopt", "フェーズ")
 	tagsCF := guessCF("tag", "タグ", "キーワード")
-	movementCF := guessCF("move", "移動", "変化")
 	votesCF := guessCF("vote", "票", "気になる")
 
 	var b strings.Builder
@@ -300,7 +298,6 @@ func RenderConfigYAML(info *DiscoveryInfo) string {
 
 	b.WriteString(fmt.Sprintf("  ring_field_id: %d\n", ringCF))
 	b.WriteString(fmt.Sprintf("  tags_field_id: %d\n", tagsCF))
-	b.WriteString(fmt.Sprintf("  movement_field_id: %d\n", movementCF))
 	b.WriteString(fmt.Sprintf("  votes_field_id: %d\n", votesCF))
 	b.WriteString("  rings:\n")
 	b.WriteString("    - id: \"adopt\"\n      name: \"Adopt\"\n      description: \"実案件での積極採用を推奨\"\n      redmine_value: \"Adopt\"\n")

@@ -150,9 +150,8 @@ func (c *Client) ListItems(ctx context.Context) ([]model.TechItem, error) {
 		}
 	}
 
-	// Automatically detect ring movement (up/down) from Redmine journal history
-	// when manual movement_field_id is not configured.
-	if c.cfg.Mapping.MovementFieldID <= 0 && c.cfg.Mapping.RingFieldID > 0 {
+	// Automatically detect ring movement (up/down) from Redmine journal history.
+	if c.cfg.Mapping.RingFieldID > 0 {
 		c.enrichAutoMovement(ctx, items)
 	}
 

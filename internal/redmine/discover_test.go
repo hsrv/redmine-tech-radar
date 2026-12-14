@@ -16,7 +16,6 @@ func TestRenderConfigYAML(t *testing.T) {
 		`quadrant_field_id: 10`,
 		`ring_field_id: 11`,
 		`tags_field_id: 12`,
-		`movement_field_id: 13`,
 		`votes_field_id: 14`,
 		`redmine_status_ids: [3, 5]`,
 	}

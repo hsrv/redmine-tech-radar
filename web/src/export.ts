@@ -257,7 +257,6 @@ export function downloadSkillMarkdown(data: RadarPayload): void {
   if (rm?.quadrantFieldId) cfLines.push(`- 象限カスタムフィールド ID: \`${rm.quadrantFieldId}\``);
   if (rm?.ringFieldId) cfLines.push(`- リングカスタムフィールド ID: \`${rm.ringFieldId}\``);
   if (rm?.tagsFieldId) cfLines.push(`- タグカスタムフィールド ID: \`${rm.tagsFieldId}\`（カンマ区切り文字列）`);
-  if (rm?.movementFieldId) cfLines.push(`- 移動カスタムフィールド ID: \`${rm.movementFieldId}\`（\`new\` / \`up\` / \`down\` / \`none\`）`);
   const cfSection = cfLines.length > 0 ? cfLines.join('\n') : '- （カスタムフィールドID未設定：Redmine管理者へ確認してください）';
 
   const exampleCustomFields: Array<{ id: number; value: string }> = [];
@@ -270,9 +269,6 @@ export function downloadSkillMarkdown(data: RadarPayload): void {
   }
   if (rm?.tagsFieldId) {
     exampleCustomFields.push({ id: rm.tagsFieldId, value: 'analytics, sql' });
-  }
-  if (rm?.movementFieldId) {
-    exampleCustomFields.push({ id: rm.movementFieldId, value: 'new' });
   }
 
   const exampleIssue: Record<string, unknown> = {
