@@ -46,6 +46,12 @@ func mapIssueToItem(cfg *config.Config, iss redmineIssue) model.TechItem {
 
 func mapIssueToDetail(cfg *config.Config, iss redmineIssue) model.TechItemDetail {
 	item := mapIssueToItem(cfg, iss)
+	if cfg.Mapping.MovementFieldID <= 0 && cfg.Mapping.RingFieldID > 0 && len(iss.Journals) > 0 {
+		cutoff := time.Now().Add(-time.Duration(cfg.Server.RecentDays) * 24 * time.Hour)
+		if mv := detectRingMovementFromJournals(cfg, iss.Journals, item.RingID, cutoff); mv != model.MovementNone {
+			item.Movement = mv
+		}
+	}
 	detail := model.TechItemDetail{
 		TechItem:    item,
 		Description: iss.Description,
@@ -191,6 +197,59 @@ func resolveMovement(cfg *config.Config, iss redmineIssue, isNew bool) model.Mov
 		return model.MovementNew
 	}
 	return model.MovementNone
+}
+
+// detectRingMovementFromJournals inspects Redmine journal details within the cutoff window
+// and returns MovementUp if the ring moved inward, MovementDown if it moved outward, or MovementNone.
+func detectRingMovementFromJournals(cfg *config.Config, journals []redmineJournal, currentRingID string, cutoff time.Time) model.Movement {
+	if cfg.Mapping.RingFieldID <= 0 {
+		return model.MovementNone
+	}
+	ringFieldKey := strconv.Itoa(cfg.Mapping.RingFieldID)
+	ringIdx := func(val string) int {
+		raw := strings.TrimSpace(val)
+		if raw == "" {
+			return -1
+		}
+		for i, r := range cfg.Mapping.Rings {
+			if strings.EqualFold(raw, strings.TrimSpace(r.RedmineValue)) || strings.EqualFold(raw, r.ID) || strings.EqualFold(raw, r.Name) {
+				return i
+			}
+		}
+		return -1
+	}
+
+	// Find the earliest old_value changed within the recent window, and compare with the latest ring.
+	var earliestTime time.Time
+	earliestOldIdx := -1
+	for _, j := range journals {
+		created, err := time.Parse(time.RFC3339, j.CreatedOn)
+		if err != nil || created.Before(cutoff) {
+			continue
+		}
+		for _, d := range j.Details {
+			if d.Property == "cf" && d.Name == ringFieldKey {
+				oldI := ringIdx(d.OldValue)
+				if oldI >= 0 && (earliestTime.IsZero() || created.Before(earliestTime)) {
+					earliestTime = created
+					earliestOldIdx = oldI
+				}
+			}
+		}
+	}
+
+	if earliestOldIdx < 0 {
+		return model.MovementNone
+	}
+	currIdx := ringIdx(currentRingID)
+	if currIdx < 0 || currIdx == earliestOldIdx {
+		return model.MovementNone
+	}
+	// Smaller index = inner ring (e.g. Adopt=0 < Trial=1 < Assess=2 < Hold=3)
+	if currIdx < earliestOldIdx {
+		return model.MovementUp
+	}
+	return model.MovementDown
 }
 
 func extractTags(cfg *config.Config, iss redmineIssue) []string {

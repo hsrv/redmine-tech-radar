@@ -2,6 +2,7 @@ package redmine
 
 import (
 	"testing"
+	"time"
 
 	"github.com/hsrv/redmine-tech-radar/internal/config"
 	"github.com/hsrv/redmine-tech-radar/internal/model"
@@ -43,5 +44,75 @@ func TestMapIssueToItem(t *testing.T) {
 	}
 	if item.RedmineURL != "https://redmine.example.local/issues/42" {
 		t.Fatalf("unexpected url: %q", item.RedmineURL)
+	}
+}
+
+func TestDetectRingMovementFromJournals(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Mapping.RingFieldID = 11
+	now := time.Now()
+	cutoff := now.Add(-30 * 24 * time.Hour)
+
+	// 1. Assess -> Trial within cutoff => MovementUp
+	journalsUp := []redmineJournal{
+		{
+			ID:        1,
+			CreatedOn: now.Add(-5 * 24 * time.Hour).Format(time.RFC3339),
+			Details: []redmineJournalDetail{
+				{Property: "cf", Name: "11", OldValue: "Assess", NewValue: "Trial"},
+			},
+		},
+	}
+	if mv := detectRingMovementFromJournals(cfg, journalsUp, "trial", cutoff); mv != model.MovementUp {
+		t.Fatalf("expected MovementUp, got %q", mv)
+	}
+
+	// 2. Trial -> Hold within cutoff => MovementDown
+	journalsDown := []redmineJournal{
+		{
+			ID:        2,
+			CreatedOn: now.Add(-2 * 24 * time.Hour).Format(time.RFC3339),
+			Details: []redmineJournalDetail{
+				{Property: "cf", Name: "11", OldValue: "Trial", NewValue: "Hold"},
+			},
+		},
+	}
+	if mv := detectRingMovementFromJournals(cfg, journalsDown, "hold", cutoff); mv != model.MovementDown {
+		t.Fatalf("expected MovementDown, got %q", mv)
+	}
+
+	// 3. Change older than cutoff => MovementNone
+	journalsOld := []redmineJournal{
+		{
+			ID:        3,
+			CreatedOn: now.Add(-60 * 24 * time.Hour).Format(time.RFC3339),
+			Details: []redmineJournalDetail{
+				{Property: "cf", Name: "11", OldValue: "Assess", NewValue: "Adopt"},
+			},
+		},
+	}
+	if mv := detectRingMovementFromJournals(cfg, journalsOld, "adopt", cutoff); mv != model.MovementNone {
+		t.Fatalf("expected MovementNone for old journal, got %q", mv)
+	}
+
+	// 4. Changed and reverted back to same ring => MovementNone
+	journalsRevert := []redmineJournal{
+		{
+			ID:        4,
+			CreatedOn: now.Add(-3 * 24 * time.Hour).Format(time.RFC3339),
+			Details: []redmineJournalDetail{
+				{Property: "cf", Name: "11", OldValue: "Assess", NewValue: "Trial"},
+			},
+		},
+		{
+			ID:        5,
+			CreatedOn: now.Add(-1 * 24 * time.Hour).Format(time.RFC3339),
+			Details: []redmineJournalDetail{
+				{Property: "cf", Name: "11", OldValue: "Trial", NewValue: "Assess"},
+			},
+		},
+	}
+	if mv := detectRingMovementFromJournals(cfg, journalsRevert, "assess", cutoff); mv != model.MovementNone {
+		t.Fatalf("expected MovementNone when reverted, got %q", mv)
 	}
 }

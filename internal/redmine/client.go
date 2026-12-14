@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hsrv/redmine-tech-radar/internal/config"
@@ -65,11 +66,19 @@ type redmineCustomField struct {
 	Value interface{} `json:"value"`
 }
 
+type redmineJournalDetail struct {
+	Property string `json:"property"`
+	Name     string `json:"name"`
+	OldValue string `json:"old_value"`
+	NewValue string `json:"new_value"`
+}
+
 type redmineJournal struct {
-	ID        int        `json:"id"`
-	User      redmineRef `json:"user"`
-	Notes     string     `json:"notes"`
-	CreatedOn string     `json:"created_on"`
+	ID        int                    `json:"id"`
+	User      redmineRef             `json:"user"`
+	Notes     string                 `json:"notes"`
+	CreatedOn string                 `json:"created_on"`
+	Details   []redmineJournalDetail `json:"details"`
 }
 
 type redmineAttachment struct {
@@ -141,7 +150,55 @@ func (c *Client) ListItems(ctx context.Context) ([]model.TechItem, error) {
 		}
 	}
 
+	// Automatically detect ring movement (up/down) from Redmine journal history
+	// when manual movement_field_id is not configured.
+	if c.cfg.Mapping.MovementFieldID <= 0 && c.cfg.Mapping.RingFieldID > 0 {
+		c.enrichAutoMovement(ctx, items)
+	}
+
 	return items, nil
+}
+
+func (c *Client) enrichAutoMovement(ctx context.Context, items []model.TechItem) {
+	cutoff := time.Now().Add(-time.Duration(c.cfg.Server.RecentDays) * 24 * time.Hour)
+
+	// Only inspect items updated within recent_days (and not newly created without edits).
+	var candidateIdx []int
+	for i, it := range items {
+		if it.UpdatedOn.IsZero() || !it.UpdatedOn.After(cutoff) {
+			continue
+		}
+		if !it.CreatedOn.IsZero() && it.UpdatedOn.Sub(it.CreatedOn) < time.Minute {
+			continue
+		}
+		candidateIdx = append(candidateIdx, i)
+	}
+	if len(candidateIdx) == 0 {
+		return
+	}
+
+	const maxConcurrency = 5
+	sem := make(chan struct{}, maxConcurrency)
+	var wg sync.WaitGroup
+
+	for _, idx := range candidateIdx {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+
+			endpoint := fmt.Sprintf("%s/issues/%d.json?include=journals", c.cfg.Redmine.BaseURL, items[i].ID)
+			var resp issueDetailResponse
+			if err := c.doJSON(ctx, http.MethodGet, endpoint, nil, &resp); err != nil {
+				return
+			}
+			if mv := detectRingMovementFromJournals(c.cfg, resp.Issue.Journals, items[i].RingID, cutoff); mv != model.MovementNone {
+				items[i].Movement = mv
+			}
+		}(idx)
+	}
+	wg.Wait()
 }
 
 func (c *Client) GetItemDetail(ctx context.Context, id int) (*model.TechItemDetail, error) {
