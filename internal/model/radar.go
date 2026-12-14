@@ -142,9 +142,27 @@ type VoteResponse struct {
 
 // CreateItemRequest is the payload for POST /api/items.
 type CreateItemRequest struct {
-	Name         string `json:"name"`
-	QuadrantID   string `json:"quadrantId"`
-	Reason       string `json:"reason"`
-	ReferenceURL string `json:"referenceUrl"`
-	Requester    string `json:"requester"`
+	Name         string   `json:"name"`
+	QuadrantID   string   `json:"quadrantId"`
+	Reason       string   `json:"reason"`
+	Description  string   `json:"description,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
+	ReferenceURL string   `json:"referenceUrl"`
+	Requester    string   `json:"requester"`
+}
+
+// MetaPayload is returned by GET /api/meta for lightweight clients and Agent Skills.
+type MetaPayload struct {
+	Title          string         `json:"title"`
+	AllowCreate    bool           `json:"allowCreate"`
+	TextFormatting string         `json:"textFormatting"`
+	Quadrants      []QuadrantMeta `json:"quadrants"`
+	Rings          []RingMeta     `json:"rings"`
+	Statuses       []StatusMeta   `json:"statuses"`
+}
+
+// DuplicateCheckResponse is returned by GET /api/items/check-duplicate.
+type DuplicateCheckResponse struct {
+	Query      string     `json:"query"`
+	Duplicates []TechItem `json:"duplicates"`
 }

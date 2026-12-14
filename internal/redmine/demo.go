@@ -306,6 +306,7 @@ func (d *DemoProvider) CreateItem(_ context.Context, req model.CreateItemRequest
 			RingID:              outerRing,
 			InvestigationStatus: model.StatusUninvestigated,
 			RedmineStatusName:   "新規",
+			Tags:                req.Tags,
 			Movement:            model.MovementNew,
 			Votes:               1,
 			CreatedOn:           time.Now(),

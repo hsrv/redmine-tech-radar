@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net"
@@ -9,14 +10,63 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
+	"github.com/hsrv/redmine-tech-radar/internal/config"
 	"github.com/hsrv/redmine-tech-radar/internal/model"
+	"github.com/hsrv/redmine-tech-radar/internal/redmine"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"status":   "ok",
 		"demoMode": s.cfg.DemoMode,
+	})
+}
+
+func (s *Server) handleGetMeta(w http.ResponseWriter, r *http.Request) {
+	p := s.buildRadarPayload(nil)
+	writeJSON(w, http.StatusOK, model.MetaPayload{
+		Title:          p.Title,
+		AllowCreate:    p.AllowCreate,
+		TextFormatting: p.TextFormatting,
+		Quadrants:      p.Quadrants,
+		Rings:          p.Rings,
+		Statuses:       p.Statuses,
+	})
+}
+
+func (s *Server) handleCheckDuplicate(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "name クエリパラメータは必須です")
+		return
+	}
+	if len([]rune(name)) > 120 {
+		writeError(w, http.StatusBadRequest, "name は120文字以内で指定してください")
+		return
+	}
+
+	var items []model.TechItem
+	if cached, ok := s.radarCache.Get(); ok {
+		items = cached.Items
+	} else {
+		var err error
+		items, err = s.provider.ListItems(r.Context())
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "Redmineからデータ取得に失敗しました")
+			return
+		}
+		s.radarCache.Set(s.buildRadarPayload(items))
+	}
+
+	dups := redmine.FindDuplicateCandidates(items, name)
+	if dups == nil {
+		dups = []model.TechItem{}
+	}
+	writeJSON(w, http.StatusOK, model.DuplicateCheckResponse{
+		Query:      name,
+		Duplicates: dups,
 	})
 }
 
@@ -80,6 +130,11 @@ func (s *Server) handleGetItemDetail(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	if !s.cfg.Redmine.AllowCreate {
 		writeError(w, http.StatusForbidden, "このサーバーでは調査リクエスト起票は無効化されています")
+		return
+	}
+
+	if !s.verifySubmitToken(r) {
+		writeError(w, http.StatusUnauthorized, "認証トークンが無効または不足しています")
 		return
 	}
 
@@ -191,7 +246,7 @@ func (s *Server) buildRadarPayload(items []model.TechItem) model.RadarPayload {
 	}
 }
 
-func validateCreateRequest(req model.CreateItemRequest, cfg interface{ Validate() error }) error {
+func validateCreateRequest(req model.CreateItemRequest, cfg *config.Config) error {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return errors.New("技術名は必須です")
@@ -199,8 +254,36 @@ func validateCreateRequest(req model.CreateItemRequest, cfg interface{ Validate(
 	if len([]rune(name)) > 120 {
 		return errors.New("技術名は120文字以内で入力してください")
 	}
+	if req.QuadrantID != "" {
+		validQ := false
+		for _, q := range cfg.Mapping.Quadrants {
+			if q.ID == req.QuadrantID {
+				validQ = true
+				break
+			}
+		}
+		if !validQ {
+			return errors.New("指定された象限IDは無効です")
+		}
+	}
 	if len([]rune(req.Reason)) > 2000 {
 		return errors.New("調査理由は2000文字以内で入力してください")
+	}
+	if len([]rune(req.Description)) > 10000 {
+		return errors.New("本文は10000文字以内で入力してください")
+	}
+	if len(req.Tags) > 10 {
+		return errors.New("タグは10個以内で指定してください")
+	}
+	for _, tag := range req.Tags {
+		if len([]rune(strings.TrimSpace(tag))) > 40 {
+			return errors.New("各タグは40文字以内で指定してください")
+		}
+		for _, r := range tag {
+			if unicode.IsControl(r) {
+				return errors.New("タグに不正な制御文字が含まれています")
+			}
+		}
 	}
 	if len([]rune(req.Requester)) > 60 {
 		return errors.New("リクエスト者名は60文字以内で入力してください")
@@ -215,6 +298,24 @@ func validateCreateRequest(req model.CreateItemRequest, cfg interface{ Validate(
 		}
 	}
 	return nil
+}
+
+func (s *Server) verifySubmitToken(r *http.Request) bool {
+	expected := strings.TrimSpace(s.cfg.Redmine.SubmitAPIToken)
+	if expected == "" {
+		return true
+	}
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	var provided string
+	if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+		provided = strings.TrimSpace(auth[7:])
+	} else {
+		provided = strings.TrimSpace(r.Header.Get("X-Radar-Token"))
+	}
+	if len(provided) != len(expected) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
 func extractClientIP(r *http.Request) string {

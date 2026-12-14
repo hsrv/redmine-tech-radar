@@ -195,6 +195,20 @@ func (c *Client) CreateItem(ctx context.Context, req model.CreateItemRequest) (*
 			"value": outermost.RedmineValue,
 		})
 	}
+	if len(req.Tags) > 0 && c.cfg.Mapping.TagsFieldID > 0 {
+		cleaned := make([]string, 0, len(req.Tags))
+		for _, t := range req.Tags {
+			if s := strings.TrimSpace(strings.TrimPrefix(t, "#")); s != "" {
+				cleaned = append(cleaned, s)
+			}
+		}
+		if len(cleaned) > 0 {
+			customFields = append(customFields, map[string]interface{}{
+				"id":    c.cfg.Mapping.TagsFieldID,
+				"value": strings.Join(cleaned, ", "),
+			})
+		}
+	}
 	if len(customFields) > 0 {
 		issueBody["custom_fields"] = customFields
 	}
@@ -306,6 +320,29 @@ func projectMatches(configured string, proj redmineRef) bool {
 func buildRequestDescription(req model.CreateItemRequest, format string) string {
 	var b strings.Builder
 	isTextile := format == "textile"
+
+	if customDesc := strings.TrimSpace(req.Description); customDesc != "" {
+		b.WriteString(customDesc)
+		b.WriteString("\n\n")
+		if ref := strings.TrimSpace(req.ReferenceURL); ref != "" && !strings.Contains(customDesc, ref) {
+			if isTextile {
+				b.WriteString("h3. 参考URL\n\n")
+			} else {
+				b.WriteString("### 参考URL\n")
+			}
+			b.WriteString(ref)
+			b.WriteString("\n\n")
+		}
+		bullet := "-"
+		if isTextile {
+			bullet = "*"
+		}
+		if requester := strings.TrimSpace(req.Requester); requester != "" {
+			b.WriteString(fmt.Sprintf("%s リクエスト者: %s\n", bullet, requester))
+		}
+		b.WriteString(fmt.Sprintf("%s 起票元: Redmine Tech Radar\n", bullet))
+		return b.String()
+	}
 
 	if isTextile {
 		b.WriteString("h2. 調査リクエスト\n\n")

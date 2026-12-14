@@ -119,3 +119,67 @@ func TestTrustedUserHeaderSecurity(t *testing.T) {
 		t.Fatalf("expected empty user from untrusted IP, got %q", p2.CurrentUser)
 	}
 }
+
+func TestSkillAPIsAndSubmitTokenSecurity(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.DemoMode = true
+	cfg.Redmine.SubmitAPIToken = "super-secret-token-123"
+	srv := New(cfg, redmine.NewDemoProvider(cfg), nil)
+	handler := srv.Handler()
+
+	// 1. GET /api/meta
+	req := httptest.NewRequest(http.MethodGet, "/api/meta", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/meta, got %d", rec.Code)
+	}
+	var meta model.MetaPayload
+	if err := json.Unmarshal(rec.Body.Bytes(), &meta); err != nil {
+		t.Fatalf("decode meta: %v", err)
+	}
+	if len(meta.Quadrants) != 4 || meta.TextFormatting != "auto" {
+		t.Fatalf("unexpected meta: %+v", meta)
+	}
+
+	// 2. GET /api/items/check-duplicate
+	req = httptest.NewRequest(http.MethodGet, "/api/items/check-duplicate?name=bun", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on check-duplicate, got %d", rec.Code)
+	}
+	var dupResp model.DuplicateCheckResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &dupResp)
+	if len(dupResp.Duplicates) != 1 {
+		t.Fatalf("expected 1 duplicate for bun, got %d", len(dupResp.Duplicates))
+	}
+
+	// 3. POST /api/items without token -> 401
+	body := []byte(`{"name":"DuckDB","quadrantId":"platforms","description":"## 概要\n高速分析DB","tags":["sql","analytics"]}`)
+	req = httptest.NewRequest(http.MethodPost, "/api/items", bytes.NewReader(body))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token, got %d", rec.Code)
+	}
+
+	// 4. POST /api/items with invalid quadrantId -> 400
+	badQ := []byte(`{"name":"DuckDB","quadrantId":"unknown_quadrant"}`)
+	req = httptest.NewRequest(http.MethodPost, "/api/items", bytes.NewReader(badQ))
+	req.Header.Set("Authorization", "Bearer super-secret-token-123")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid quadrantId, got %d", rec.Code)
+	}
+
+	// 5. POST /api/items with valid Bearer token -> 201
+	req = httptest.NewRequest(http.MethodPost, "/api/items", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer super-secret-token-123")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 with valid token, got %d: %s", rec.Code, rec.Body.String())
+	}
+}

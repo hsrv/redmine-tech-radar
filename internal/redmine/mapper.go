@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/hsrv/redmine-tech-radar/internal/config"
 	"github.com/hsrv/redmine-tech-radar/internal/model"
@@ -269,4 +270,33 @@ func extractSummary(desc string) string {
 		}
 	}
 	return ""
+}
+
+// FindDuplicateCandidates returns existing radar items whose names closely match candidateName.
+func FindDuplicateCandidates(existing []model.TechItem, candidateName string) []model.TechItem {
+	norm := normalizeForDup(candidateName)
+	if len([]rune(norm)) < 2 {
+		return nil
+	}
+	var matches []model.TechItem
+	for _, it := range existing {
+		itemNorm := normalizeForDup(it.Name)
+		if itemNorm == "" {
+			continue
+		}
+		if strings.Contains(itemNorm, norm) || strings.Contains(norm, itemNorm) {
+			matches = append(matches, it)
+		}
+	}
+	return matches
+}
+
+func normalizeForDup(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
