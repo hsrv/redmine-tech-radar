@@ -116,22 +116,40 @@ type RadarColors struct {
 	SelectedStroke        string   `json:"selectedStroke,omitempty" yaml:"selected_stroke"`
 }
 
+// RedmineSkillMeta holds non-secret Redmine mapping IDs so the downloaded SKILL.md
+// can call Redmine REST API directly using the user's personal REDMINE_API_KEY.
+type RedmineSkillMeta struct {
+	BaseURL               string            `json:"baseUrl"`
+	ProjectID             string            `json:"projectId"`
+	TrackerID             int               `json:"trackerId"`
+	CreateDefaultStatusID int               `json:"createDefaultStatusId"`
+	QuadrantSource        string            `json:"quadrantSource"`
+	QuadrantFieldID       int               `json:"quadrantFieldId,omitempty"`
+	RingFieldID           int               `json:"ringFieldId,omitempty"`
+	TagsFieldID           int               `json:"tagsFieldId,omitempty"`
+	MovementFieldID       int               `json:"movementFieldId,omitempty"`
+	QuadrantValues        map[string]string `json:"quadrantValues,omitempty"`
+	RingValues            map[string]string `json:"ringValues,omitempty"`
+	StatusIDs             map[string][]int  `json:"statusIds,omitempty"`
+}
+
 // RadarPayload is returned by GET /api/radar.
 type RadarPayload struct {
-	Title          string         `json:"title"`
-	DemoMode       bool           `json:"demoMode"`
-	AllowCreate    bool           `json:"allowCreate"`
-	AllowVote      bool           `json:"allowVote"`
-	CurrentUser    string         `json:"currentUser,omitempty"`
-	RecentDays     int            `json:"recentDays"`
-	TextFormatting string         `json:"textFormatting"`
-	DefaultTheme   string         `json:"defaultTheme"`
-	CustomColors   *RadarColors   `json:"customColors,omitempty"`
-	FetchedAt      time.Time      `json:"fetchedAt"`
-	Quadrants      []QuadrantMeta `json:"quadrants"`
-	Rings          []RingMeta     `json:"rings"`
-	Statuses       []StatusMeta   `json:"statuses"`
-	Items          []TechItem     `json:"items"`
+	Title          string            `json:"title"`
+	DemoMode       bool              `json:"demoMode"`
+	AllowCreate    bool              `json:"allowCreate"`
+	AllowVote      bool              `json:"allowVote"`
+	CurrentUser    string            `json:"currentUser,omitempty"`
+	RecentDays     int               `json:"recentDays"`
+	TextFormatting string            `json:"textFormatting"`
+	DefaultTheme   string            `json:"defaultTheme"`
+	CustomColors   *RadarColors      `json:"customColors,omitempty"`
+	RedmineMeta    *RedmineSkillMeta `json:"redmineMeta,omitempty"`
+	FetchedAt      time.Time         `json:"fetchedAt"`
+	Quadrants      []QuadrantMeta    `json:"quadrants"`
+	Rings          []RingMeta        `json:"rings"`
+	Statuses       []StatusMeta      `json:"statuses"`
+	Items          []TechItem        `json:"items"`
 }
 
 // VoteResponse is returned by POST /api/items/{id}/vote.

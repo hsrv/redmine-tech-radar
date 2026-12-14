@@ -187,6 +187,50 @@ func (s *Server) buildRadarPayload(items []model.TechItem) model.RadarPayload {
 		items = []model.TechItem{}
 	}
 
+	qValues := make(map[string]string, len(s.cfg.Mapping.Quadrants))
+	for _, q := range s.cfg.Mapping.Quadrants {
+		val := q.RedmineValue
+		if val == "" {
+			val = q.Name
+		}
+		qValues[q.ID] = val
+	}
+	rValues := make(map[string]string, len(s.cfg.Mapping.Rings))
+	for _, r := range s.cfg.Mapping.Rings {
+		val := r.RedmineValue
+		if val == "" {
+			val = r.Name
+		}
+		rValues[r.ID] = val
+	}
+	redmineBaseURL := s.cfg.Redmine.BaseURL
+	if redmineBaseURL == "" && s.cfg.DemoMode {
+		redmineBaseURL = "https://redmine.example.local"
+	}
+	projectID := s.cfg.Redmine.ProjectID
+	if projectID == "" && s.cfg.DemoMode {
+		projectID = "tech-trends"
+	}
+
+	redmineMeta := &model.RedmineSkillMeta{
+		BaseURL:               redmineBaseURL,
+		ProjectID:             projectID,
+		TrackerID:             s.cfg.Redmine.TrackerID,
+		CreateDefaultStatusID: s.cfg.Redmine.CreateDefaultStatusID,
+		QuadrantSource:        s.cfg.Mapping.QuadrantSource,
+		QuadrantFieldID:       s.cfg.Mapping.QuadrantFieldID,
+		RingFieldID:           s.cfg.Mapping.RingFieldID,
+		TagsFieldID:           s.cfg.Mapping.TagsFieldID,
+		MovementFieldID:       s.cfg.Mapping.MovementFieldID,
+		QuadrantValues:        qValues,
+		RingValues:            rValues,
+		StatusIDs: map[string][]int{
+			"uninvestigated": s.cfg.Mapping.Statuses.Uninvestigated.RedmineStatusIDs,
+			"investigating":  s.cfg.Mapping.Statuses.Investigating.RedmineStatusIDs,
+			"investigated":   s.cfg.Mapping.Statuses.Investigated.RedmineStatusIDs,
+		},
+	}
+
 	return model.RadarPayload{
 		Title:          s.cfg.Server.Title,
 		DemoMode:       s.cfg.DemoMode,
@@ -196,6 +240,7 @@ func (s *Server) buildRadarPayload(items []model.TechItem) model.RadarPayload {
 		TextFormatting: s.cfg.Redmine.TextFormatting,
 		DefaultTheme:   s.cfg.Server.DefaultTheme,
 		CustomColors:   s.cfg.Server.RadarColors,
+		RedmineMeta:    redmineMeta,
 		FetchedAt:      time.Now(),
 		Quadrants:      quadrants,
 		Rings:          rings,

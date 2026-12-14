@@ -87,6 +87,21 @@ export interface TechItemDetail extends TechItem {
   relations: RelatedItem[];
 }
 
+export interface RedmineSkillMeta {
+  baseUrl: string;
+  projectId: string;
+  trackerId: number;
+  createDefaultStatusId: number;
+  quadrantSource: string;
+  quadrantFieldId?: number;
+  ringFieldId?: number;
+  tagsFieldId?: number;
+  movementFieldId?: number;
+  quadrantValues?: Record<string, string>;
+  ringValues?: Record<string, string>;
+  statusIds?: Record<string, number[]>;
+}
+
 export interface RadarPayload {
   title: string;
   demoMode: boolean;
@@ -97,6 +112,7 @@ export interface RadarPayload {
   textFormatting: TextFormatting;
   defaultTheme: string;
   customColors?: RadarColors;
+  redmineMeta?: RedmineSkillMeta;
   fetchedAt: string;
   quadrants: QuadrantMeta[];
   rings: RingMeta[];
