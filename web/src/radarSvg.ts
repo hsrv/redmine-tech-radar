@@ -106,22 +106,139 @@ function statusStyle(
   }
 }
 
+// Non-linear ring radii so the innermost ring (Adopt / Recommended) gets generous area.
+function computeRingRadii(ringCount: number, maxR: number): number[] {
+  const radii: number[] = [0];
+  for (let i = 1; i <= ringCount; i++) {
+    const t = i / ringCount;
+    radii.push(maxR * Math.pow(t, 0.74));
+  }
+  return radii;
+}
+
+function estimateLabelWidth(text: string, fontSize: number): number {
+  let w = 0;
+  for (const ch of text) {
+    // Full-width CJK chars are roughly 1.0em, ASCII chars ~0.58em.
+    w += ch.charCodeAt(0) > 255 ? fontSize * 0.98 : fontSize * 0.58;
+  }
+  return w;
+}
+
+interface PlacedBlip {
+  item: TechItem;
+  qi: number;
+  ri: number;
+  x: number;
+  y: number;
+  label: string;
+  labelLeft: boolean;
+  labelW: number;
+  minR: number;
+  maxR: number;
+  startA: number;
+  endA: number;
+}
+
+function clampToCell(b: PlacedBlip, cx: number, cy: number): void {
+  let dx = b.x - cx;
+  let dy = b.y - cy;
+  let r = Math.hypot(dx, dy);
+  let ang = Math.atan2(dy, dx);
+
+  // Normalize angle to match quadrant interval [startA, endA]
+  if (b.startA < -Math.PI / 2 && ang > 0) {
+    ang -= Math.PI * 2;
+  }
+  if (ang < b.startA) ang = b.startA;
+  if (ang > b.endA) ang = b.endA;
+
+  if (r < b.minR) r = b.minR;
+  if (r > b.maxR) r = b.maxR;
+
+  b.x = cx + Math.cos(ang) * r;
+  b.y = cy + Math.sin(ang) * r;
+}
+
+function resolveBlipCollisions(blips: PlacedBlip[], cx: number, cy: number, showLabels: boolean): void {
+  const labelH = 17;
+  const iterations = 70;
+
+  for (let iter = 0; iter < iterations; iter++) {
+    let moved = false;
+    for (let i = 0; i < blips.length; i++) {
+      const a = blips[i];
+      for (let j = i + 1; j < blips.length; j++) {
+        const b = blips[j];
+
+        // 1. Keep dot centers comfortably separated.
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.01;
+        const minDotDist = 26;
+        if (dist < minDotDist) {
+          const push = (minDotDist - dist) * 0.55;
+          const ux = dx / dist;
+          const uy = dy / dist;
+          a.x -= ux * push;
+          a.y -= uy * push;
+          b.x += ux * push;
+          b.y += uy * push;
+          moved = true;
+        }
+
+        // 2. Keep label bounding boxes from overlapping each other.
+        if (showLabels && a.label && b.label) {
+          const ax1 = a.labelLeft ? a.x - 12 - a.labelW : a.x - 10;
+          const ax2 = a.labelLeft ? a.x + 10 : a.x + 12 + a.labelW;
+          const ay1 = a.y - labelH / 2;
+          const ay2 = a.y + labelH / 2;
+
+          const bx1 = b.labelLeft ? b.x - 12 - b.labelW : b.x - 10;
+          const bx2 = b.labelLeft ? b.x + 10 : b.x + 12 + b.labelW;
+          const by1 = b.y - labelH / 2;
+          const by2 = b.y + labelH / 2;
+
+          const overlapX = Math.min(ax2, bx2) - Math.max(ax1, bx1);
+          const overlapY = Math.min(ay2, by2) - Math.max(ay1, by1);
+
+          if (overlapX > 0 && overlapY > 0) {
+            // Prefer vertical separation for readable stacked labels, with slight horizontal nudge.
+            const dirY = a.y <= b.y ? -1 : 1;
+            const pushY = (overlapY * 0.55 + 1.2) * dirY;
+            const dirX = a.x <= b.x ? -1 : 1;
+            const pushX = Math.min(overlapX * 0.12, 3) * dirX;
+
+            a.y += pushY;
+            b.y -= pushY;
+            a.x += pushX;
+            b.x -= pushX;
+            moved = true;
+          }
+        }
+      }
+      clampToCell(a, cx, cy);
+    }
+    if (!moved) break;
+  }
+}
+
 export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions): void {
   const { quadrants, rings, allItems, matchedIds, selectedId, zoomedQuadrantId, theme, onSelect, onHover, onToggleZoom } = opts;
   const size = 760;
   const cx = size / 2;
   const cy = size / 2;
-  const maxR = 325;
+  const maxR = 328;
 
   const qIndexMap = new Map(quadrants.map((q, i) => [q.id, i]));
   const zoomedIdx = zoomedQuadrantId ? (qIndexMap.get(zoomedQuadrantId) ?? -1) : -1;
 
   // Target viewBox for smooth camera pan & zoom.
   const quadrantViewBoxes: ViewBoxTuple[] = [
-    [355, 5, 400, 400],   // Q0: Top-Right
-    [355, 355, 400, 400], // Q1: Bottom-Right
-    [5, 355, 400, 400],   // Q2: Bottom-Left
-    [5, 5, 400, 400],     // Q3: Top-Left
+    [350, 0, 410, 410],   // Q0: Top-Right
+    [350, 350, 410, 410], // Q1: Bottom-Right
+    [0, 350, 410, 410],   // Q2: Bottom-Left
+    [0, 0, 410, 410],     // Q3: Top-Left
   ];
   const targetViewBox: ViewBoxTuple = zoomedIdx >= 0 ? quadrantViewBoxes[zoomedIdx % 4] : [0, 0, size, size];
 
@@ -137,7 +254,7 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
   const embeddedStyle = el('style');
   embeddedStyle.textContent = `
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; }
-    .radar-ring-label { font-size: 12px; font-weight: 500; }
+    .radar-ring-label { font-size: 11px; font-weight: 600; }
     .radar-quadrant-label { font-size: 13px; font-weight: 600; cursor: pointer; transition: opacity 0.2s ease; }
     .radar-quadrant-label:hover { opacity: 0.72; }
     .radar-blip { cursor: pointer; transition: opacity 0.24s ease; }
@@ -148,7 +265,7 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
     .radar-blip.is-selected .focus-ring { opacity: 1; }
     .radar-blip.is-dimmed { opacity: 0.18; }
     .radar-blip.is-out-of-focus { opacity: 0.04; pointer-events: none; }
-    .radar-blip-label { font-size: 12px; font-weight: 500; paint-order: stroke; stroke-width: 3px; stroke-linejoin: round; }
+    .radar-blip-label { font-size: 11px; font-weight: 500; paint-order: stroke; stroke-width: 3.5px; stroke-linejoin: round; }
     @media (prefers-reduced-motion: reduce) {
       .radar-blip, .radar-blip .focus-ring { transition: none; }
     }
@@ -156,11 +273,11 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
   svg.appendChild(embeddedStyle);
 
   const ringCount = Math.max(1, rings.length);
-  const ringStep = maxR / ringCount;
+  const ringRadii = computeRingRadii(ringCount, maxR);
 
   // Draw concentric rings from outer to inner.
   for (let i = ringCount - 1; i >= 0; i--) {
-    const r = ringStep * (i + 1);
+    const r = ringRadii[i + 1];
     svg.appendChild(
       el('circle', {
         cx,
@@ -182,14 +299,28 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
     svg.appendChild(el('line', { x1: cx, y1: cy - maxR, x2: cx, y2: cy + maxR, stroke: theme.axisStroke, 'stroke-width': 1, 'stroke-dasharray': '4 4' }));
   }
 
-  // Ring labels in soft sentence-case along the visible horizontal axis.
+  // Ring labels placed cleanly along the horizontal axis with a subtle pill backdrop.
   const showLeftRingLabels = zoomedIdx === 2 || zoomedIdx === 3;
   rings.forEach((ring, idx) => {
-    const innerR = ringStep * idx;
-    const outerR = ringStep * (idx + 1);
+    const innerR = ringRadii[idx];
+    const outerR = ringRadii[idx + 1];
     const midR = (innerR + outerR) / 2;
     const labelX = showLeftRingLabels ? cx - midR : cx + midR;
-    const labelY = zoomedIdx === 1 || zoomedIdx === 2 ? cy + 16 : cy - 8;
+    const labelY = cy + 4;
+
+    const pillW = Math.max(42, estimateLabelWidth(ring.name, 11) + 14);
+    svg.appendChild(
+      el('rect', {
+        x: (labelX - pillW / 2).toFixed(1),
+        y: (labelY - 12).toFixed(1),
+        width: pillW.toFixed(1),
+        height: 16,
+        rx: 8,
+        fill: theme.canvasBg,
+        'fill-opacity': '0.88',
+      })
+    );
+
     const label = el('text', {
       x: labelX,
       y: labelY,
@@ -219,12 +350,12 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
       fill: theme.quadrantLabelColor,
       opacity: zoomedIdx >= 0 && !isThisZoomed ? 0.15 : 1,
     });
-    text.textContent = isThisZoomed ? `${q.name}` : q.name;
+    text.textContent = q.name;
     text.addEventListener('click', () => onToggleZoom(isThisZoomed ? null : q.id));
     svg.appendChild(text);
   });
 
-  // Group items by (quadrantIdx, ringIdx) to spread them cleanly and avoid overlap.
+  // Group items by (quadrantIdx, ringIdx) for balanced initial placement.
   const rIndexMap = new Map(rings.map((r, i) => [r.id, i]));
   const buckets = new Map<string, TechItem[]>();
 
@@ -239,168 +370,203 @@ export function renderRadarSvg(container: HTMLElement, opts: RadarRenderOptions)
 
   // Angle ranges in radians (SVG: 0 = right, -PI/2 = top, PI/2 = bottom).
   const quadrantAngles: Array<[number, number]> = [
-    [-Math.PI / 2, 0],            // Q0: Top-Right
-    [0, Math.PI / 2],             // Q1: Bottom-Right
-    [Math.PI / 2, Math.PI],       // Q2: Bottom-Left
-    [-Math.PI, -Math.PI / 2],     // Q3: Top-Left
+    [-Math.PI / 2, 0],        // Q0: Top-Right
+    [0, Math.PI / 2],         // Q1: Bottom-Right
+    [Math.PI / 2, Math.PI],   // Q2: Bottom-Left
+    [-Math.PI, -Math.PI / 2], // Q3: Top-Left
   ];
 
-  const plotsLayer = el('g', { class: 'radar-plots' });
-  const paddingAngle = 0.14;
+  const showLabels = zoomedIdx >= 0 || allItems.length <= 60;
+  const maxLabelChars = zoomedIdx >= 0 ? 22 : 14;
+  const placed: PlacedBlip[] = [];
 
   buckets.forEach((items, key) => {
     const [qiStr, riStr] = key.split(':');
     const qi = Number(qiStr);
     const ri = Number(riStr);
-    const [startA, endA] = quadrantAngles[qi % 4];
-    const minR = ri * ringStep + 18;
-    const maxRingR = (ri + 1) * ringStep - 16;
+    const [rawStartA, rawEndA] = quadrantAngles[qi % 4];
+
+    // Extra padding near the horizontal axis so blips stay clear of ring name pills.
+    const padNearHoriz = ri === 0 ? 0.24 : 0.16;
+    const padNearVert = ri === 0 ? 0.18 : 0.12;
+    const startA = qi === 1 || qi === 3 ? rawStartA + padNearHoriz : rawStartA + padNearVert;
+    const endA = qi === 0 || qi === 2 ? rawEndA - padNearHoriz : rawEndA - padNearVert;
+
+    const innerEdge = ringRadii[ri] + (ri === 0 ? 24 : 16);
+    const outerEdge = ringRadii[ri + 1] - 14;
+    const minR = Math.min(innerEdge, outerEdge);
+    const maxRingR = Math.max(innerEdge, outerEdge);
 
     items.sort((a, b) => a.id - b.id);
 
+    // Place items in staggered radial bands so neighboring dots naturally avoid colliding.
     items.forEach((item, idx) => {
       const t = (idx + 0.5) / Math.max(1, items.length);
-      const jitterA = (hashInt(item.id * 31) - 0.5) * 0.08;
-      const angle = startA + paddingAngle + t * (endA - startA - paddingAngle * 2) + jitterA;
-
-      const radialSpread = 0.25 + 0.55 * hashInt(item.id * 97 + idx * 13);
-      const r = minR + Math.max(0, maxRingR - minR) * radialSpread;
+      const angle = startA + t * (endA - startA);
+      const band = items.length <= 2 ? 0.5 : (idx % 2 === 0 ? 0.3 : 0.72);
+      const jitterR = (hashInt(item.id * 97 + idx * 13) - 0.5) * 0.14;
+      const rFrac = Math.max(0.12, Math.min(0.88, band + jitterR));
+      const r = minR + (maxRingR - minR) * rFrac;
 
       const x = cx + Math.cos(angle) * r;
       const y = cy + Math.sin(angle) * r;
 
-      const isOutOfFocus = zoomedIdx >= 0 && qi !== zoomedIdx;
-      const isMatched = matchedIds.has(item.id);
-      const isSelected = selectedId === item.id;
-      const style = statusStyle(item.investigationStatus, theme);
+      const shortName = item.name.length > maxLabelChars ? item.name.slice(0, maxLabelChars - 1) + '…' : item.name;
+      // Put labels on the left for left-side quadrants (Q2, Q3) so they extend outward instead of crossing the center axis.
+      const labelLeft = qi === 2 || qi === 3;
 
-      const classes = ['radar-blip'];
-      if (isOutOfFocus) classes.push('is-out-of-focus');
-      else if (!isMatched) classes.push('is-dimmed');
-      if (isSelected) classes.push('is-selected');
-
-      const g = el('g', {
-        transform: `translate(${x.toFixed(1)}, ${y.toFixed(1)})`,
-        class: classes.join(' '),
-        tabindex: isOutOfFocus ? '-1' : '0',
-        role: 'button',
-        'data-blip-id': item.id,
-        'aria-label': `${item.name} (${item.redmineStatusName})`,
+      placed.push({
+        item,
+        qi,
+        ri,
+        x,
+        y,
+        label: showLabels ? shortName : '',
+        labelLeft,
+        labelW: showLabels ? estimateLabelWidth(shortName, 11) : 0,
+        minR,
+        maxR: maxRingR,
+        startA,
+        endA,
       });
+    });
+  });
 
+  // Resolve dot and label overlaps across the radar.
+  resolveBlipCollisions(placed, cx, cy, showLabels);
+
+  const plotsLayer = el('g', { class: 'radar-plots' });
+
+  for (const b of placed) {
+    const { item, qi, x, y, label, labelLeft } = b;
+    const isOutOfFocus = zoomedIdx >= 0 && qi !== zoomedIdx;
+    const isMatched = matchedIds.has(item.id);
+    const isSelected = selectedId === item.id;
+    const style = statusStyle(item.investigationStatus, theme);
+
+    const classes = ['radar-blip'];
+    if (isOutOfFocus) classes.push('is-out-of-focus');
+    else if (!isMatched) classes.push('is-dimmed');
+    if (isSelected) classes.push('is-selected');
+
+    const g = el('g', {
+      transform: `translate(${x.toFixed(1)}, ${y.toFixed(1)})`,
+      class: classes.join(' '),
+      tabindex: isOutOfFocus ? '-1' : '0',
+      role: 'button',
+      'data-blip-id': item.id,
+      'aria-label': `${item.name} (${item.redmineStatusName})`,
+    });
+
+    g.appendChild(
+      el('circle', {
+        cx: 0,
+        cy: 0,
+        r: 15,
+        fill: theme.selectedStroke,
+        'fill-opacity': '0.16',
+        stroke: theme.selectedStroke,
+        'stroke-width': 1.5,
+        class: 'focus-ring',
+      })
+    );
+
+    if (style.shape === 'diamond') {
+      g.appendChild(
+        el('polygon', {
+          points: '0,-8.5 8.5,0 0,8.5 -8.5,0',
+          fill: style.fill,
+          stroke: style.stroke,
+          'stroke-width': 1.8,
+        })
+      );
+    } else if (style.shape === 'hollow') {
       g.appendChild(
         el('circle', {
           cx: 0,
           cy: 0,
-          r: 16,
-          fill: theme.selectedStroke,
-          'fill-opacity': '0.16',
-          stroke: theme.selectedStroke,
-          'stroke-width': 1.5,
-          class: 'focus-ring',
+          r: 7.5,
+          fill: style.fill,
+          stroke: style.stroke,
+          'stroke-width': 1.8,
+          'stroke-dasharray': '3 2',
         })
       );
+    } else {
+      g.appendChild(
+        el('circle', {
+          cx: 0,
+          cy: 0,
+          r: 8,
+          fill: style.fill,
+          stroke: style.stroke,
+          'stroke-width': 1.8,
+        })
+      );
+    }
 
-      if (style.shape === 'diamond') {
-        g.appendChild(
-          el('polygon', {
-            points: '0,-10 10,0 0,10 -10,0',
-            fill: style.fill,
-            stroke: style.stroke,
-            'stroke-width': 2,
-          })
-        );
-      } else if (style.shape === 'hollow') {
-        g.appendChild(
-          el('circle', {
-            cx: 0,
-            cy: 0,
-            r: 8.5,
-            fill: style.fill,
-            stroke: style.stroke,
-            'stroke-width': 2,
-            'stroke-dasharray': '3 2',
-          })
-        );
-      } else {
-        g.appendChild(
-          el('circle', {
-            cx: 0,
-            cy: 0,
-            r: 9,
-            fill: style.fill,
-            stroke: style.stroke,
-            'stroke-width': 1.8,
-          })
-        );
-      }
+    // Movement indicator badge (up ▲ / down ▼ / new ●)
+    if (item.movement === 'up') {
+      g.appendChild(
+        el('polygon', {
+          points: '7,-13 12,-6 2,-6',
+          fill: '#059669',
+          stroke: '#ffffff',
+          'stroke-width': 1,
+        })
+      );
+    } else if (item.movement === 'down') {
+      g.appendChild(
+        el('polygon', {
+          points: '7,-5 12,-12 2,-12',
+          fill: '#dc2626',
+          stroke: '#ffffff',
+          'stroke-width': 1,
+        })
+      );
+    } else if (item.movement === 'new' || item.isNew) {
+      g.appendChild(
+        el('circle', {
+          cx: 7,
+          cy: -8,
+          r: 3.6,
+          fill: '#2563eb',
+          stroke: '#ffffff',
+          'stroke-width': 1.1,
+        })
+      );
+    }
 
-      // Movement indicator badge (Thoughtworks-style: up ▲ / down ▼ / new dot)
-      if (item.movement === 'up') {
-        g.appendChild(
-          el('polygon', {
-            points: '8,-14 13,-7 3,-7',
-            fill: '#059669',
-            stroke: '#ffffff',
-            'stroke-width': 1,
-          })
-        );
-      } else if (item.movement === 'down') {
-        g.appendChild(
-          el('polygon', {
-            points: '8,-6 13,-13 3,-13',
-            fill: '#dc2626',
-            stroke: '#ffffff',
-            'stroke-width': 1,
-          })
-        );
-      } else if (item.movement === 'new' || item.isNew) {
-        g.appendChild(
-          el('circle', {
-            cx: 8,
-            cy: -9,
-            r: 4,
-            fill: '#2563eb',
-            stroke: '#ffffff',
-            'stroke-width': 1.2,
-          })
-        );
-      }
-
-      // Short label beside matched blips (always show when zoomed into this quadrant, or when total count <= 60).
-      if (!isOutOfFocus && isMatched && (zoomedIdx >= 0 || allItems.length <= 60)) {
-        const maxLen = zoomedIdx >= 0 ? 24 : 16;
-        const shortName = item.name.length > maxLen ? item.name.slice(0, maxLen - 1) + '…' : item.name;
-        const lbl = el('text', {
-          x: 12,
-          y: 4,
-          class: 'radar-blip-label',
-          fill: theme.blipLabelColor,
-          stroke: theme.blipLabelHalo,
-        });
-        lbl.textContent = shortName;
-        g.appendChild(lbl);
-      }
-
-      g.addEventListener('click', () => onSelect(item));
-      g.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect(item);
-        }
+    if (!isOutOfFocus && isMatched && label) {
+      const lbl = el('text', {
+        x: labelLeft ? -11 : 11,
+        y: 4,
+        'text-anchor': labelLeft ? 'end' : 'start',
+        class: 'radar-blip-label',
+        fill: theme.blipLabelColor,
+        stroke: theme.blipLabelHalo,
       });
-      g.addEventListener('mouseenter', (e) => onHover(item, e));
-      g.addEventListener('mousemove', (e) => onHover(item, e));
-      g.addEventListener('mouseleave', () => onHover(null));
+      lbl.textContent = label;
+      g.appendChild(lbl);
+    }
 
-      plotsLayer.appendChild(g);
+    g.addEventListener('click', () => onSelect(item));
+    g.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onSelect(item);
+      }
     });
-  });
+    g.addEventListener('mouseenter', (e) => onHover(item, e));
+    g.addEventListener('mousemove', (e) => onHover(item, e));
+    g.addEventListener('mouseleave', () => onHover(null));
+
+    plotsLayer.appendChild(g);
+  }
 
   svg.appendChild(plotsLayer);
   container.innerHTML = '';
   container.appendChild(svg);
 
-  // Smoothly animate viewBox from previous state to target state.
-  animateViewBox(svg, currentViewBox, targetViewBox, 360);
+  animateViewBox(svg, currentViewBox, targetViewBox, 380);
 }
