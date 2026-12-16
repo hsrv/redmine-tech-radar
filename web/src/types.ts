@@ -105,6 +105,8 @@ export interface RedmineSkillMeta {
 export interface RadarPayload {
   title: string;
   nickname?: string;
+  icon?: string;
+  iconIsImage?: boolean;
   demoMode: boolean;
   allowCreate: boolean;
   allowVote: boolean;

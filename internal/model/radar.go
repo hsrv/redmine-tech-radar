@@ -137,6 +137,8 @@ type RedmineSkillMeta struct {
 type RadarPayload struct {
 	Title          string            `json:"title"`
 	Nickname       string            `json:"nickname,omitempty"`
+	Icon           string            `json:"icon,omitempty"`
+	IconIsImage    bool              `json:"iconIsImage,omitempty"`
 	DemoMode       bool              `json:"demoMode"`
 	AllowCreate    bool              `json:"allowCreate"`
 	AllowVote      bool              `json:"allowVote"`

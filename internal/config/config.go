@@ -32,6 +32,7 @@ type ServerConfig struct {
 	BasePath          string             `yaml:"base_path"`
 	Title             string             `yaml:"title"`
 	Nickname          string             `yaml:"nickname"`
+	Icon              string             `yaml:"icon"` // emoji/symbol (e.g. "📡"), local image path (e.g. "./logo.png"), or http(s) URL
 	DefaultTheme      string             `yaml:"default_theme"`
 	RecentDays        int                `yaml:"recent_days"`
 	TrustedUserHeader string             `yaml:"trusted_user_header"` // e.g. "X-Remote-User" (only trusted from trusted_proxies)
@@ -199,6 +200,7 @@ func applyDefaults(cfg *Config) {
 		cfg.Server.Title = "IT Trend Tech Radar"
 	}
 	cfg.Server.Nickname = strings.TrimSpace(cfg.Server.Nickname)
+	cfg.Server.Icon = strings.TrimSpace(cfg.Server.Icon)
 	if cfg.Server.DefaultTheme == "" {
 		cfg.Server.DefaultTheme = "default"
 	}

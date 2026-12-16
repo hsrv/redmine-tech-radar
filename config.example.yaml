@@ -9,6 +9,8 @@ server:
   title: "IT Trend Tech Radar"
   # Optional short nickname displayed in header, tab, exports, and Teams digest (e.g. "TechRadar")
   nickname: ""
+  # Optional header icon: emoji/symbol (e.g. "📡"), local image path (e.g. "./logo.png"), or https:// image URL
+  icon: ""
   # Default radar color theme: "default", "ocean", "forest", "monochrome", "dark"
   default_theme: "default"
   # Days considered as NEW / UPDATED badges

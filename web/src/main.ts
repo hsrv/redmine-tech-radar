@@ -332,7 +332,7 @@ function buildShell(): void {
   appRoot.innerHTML = `
     <header class="app-header">
       <div class="header-left">
-        <span class="brand-mark" aria-hidden="true">◎</span>
+        <span class="brand-mark" id="brand-mark" aria-hidden="true">◎</span>
         <h1 class="app-title" id="app-title">Redmine Tech Radar</h1>
         <span class="demo-badge" id="demo-badge" style="display:none">DEMO</span>
         <div class="header-progress" id="header-progress" style="display:none"></div>
@@ -345,24 +345,50 @@ function buildShell(): void {
             <span class="muted" aria-hidden="true">▾</span>
           </button>
           <div class="menu-popover" id="menu-popover" role="menu">
-            <div class="menu-section-label" id="menu-sec-export"></div>
-            <button class="menu-item" id="btn-export-png" type="button" role="menuitem"></button>
-            <button class="menu-item" id="btn-export-svg" type="button" role="menuitem"></button>
-            <button class="menu-item" id="btn-export-md" type="button" role="menuitem"></button>
-            <button class="menu-item" id="btn-export-csv" type="button" role="menuitem"></button>
-            <div class="menu-divider"></div>
-            <div class="menu-section-label" id="menu-sec-tools"></div>
-            <button class="menu-item" id="btn-get-search-skill" type="button" role="menuitem"></button>
-            <button class="menu-item" id="btn-get-skill" type="button" role="menuitem"></button>
-            <div class="menu-select-row">
-              <span id="theme-picker-label"></span>
-              <select id="theme-select"></select>
+            <div class="menu-group">
+              <div class="menu-section-label" id="menu-sec-export"></div>
+              <div class="menu-grid-2">
+                <button class="menu-tile" id="btn-export-png" type="button" role="menuitem"></button>
+                <button class="menu-tile" id="btn-export-svg" type="button" role="menuitem"></button>
+                <button class="menu-tile" id="btn-export-md" type="button" role="menuitem"></button>
+                <button class="menu-tile" id="btn-export-csv" type="button" role="menuitem"></button>
+              </div>
             </div>
-            <button class="menu-item" id="btn-toggle-picker" type="button" role="menuitem"></button>
-            <button class="menu-item" id="btn-refresh" type="button" role="menuitem"></button>
             <div class="menu-divider"></div>
-            <button class="menu-item" id="btn-toggle-ui-theme" type="button" role="menuitem"></button>
-            <button class="menu-item" id="btn-toggle-lang" type="button" role="menuitem"></button>
+            <div class="menu-group">
+              <div class="menu-section-label" id="menu-sec-skill"></div>
+              <div class="menu-grid-2">
+                <button class="menu-tile" id="btn-get-search-skill" type="button" role="menuitem"></button>
+                <button class="menu-tile" id="btn-get-skill" type="button" role="menuitem"></button>
+              </div>
+            </div>
+            <div class="menu-divider"></div>
+            <div class="menu-group">
+              <div class="menu-section-label" id="menu-sec-display"></div>
+              <div class="menu-row">
+                <span id="lbl-appearance"></span>
+                <div class="menu-seg">
+                  <button class="menu-seg-btn" id="btn-ui-light" type="button"></button>
+                  <button class="menu-seg-btn" id="btn-ui-dark" type="button"></button>
+                </div>
+              </div>
+              <div class="menu-row">
+                <span id="lbl-language"></span>
+                <div class="menu-seg">
+                  <button class="menu-seg-btn" id="btn-lang-ja" type="button">日本語</button>
+                  <button class="menu-seg-btn" id="btn-lang-en" type="button">EN</button>
+                </div>
+              </div>
+              <div class="menu-row">
+                <span id="theme-picker-label"></span>
+                <div class="menu-palette-ctrl">
+                  <select id="theme-select"></select>
+                  <button class="btn btn-sm" id="btn-toggle-picker" type="button"></button>
+                </div>
+              </div>
+            </div>
+            <div class="menu-divider"></div>
+            <button class="menu-reload-btn" id="btn-refresh" type="button" role="menuitem"></button>
           </div>
         </div>
         <button class="btn btn-primary" id="btn-open-create" type="button" style="display:none"></button>
@@ -487,12 +513,23 @@ function applyStaticTranslations(): void {
 
   document.getElementById('btn-menu-label')!.textContent = t.menuBtn;
   document.getElementById('menu-sec-export')!.textContent = t.menuSectionExport;
-  document.getElementById('menu-sec-tools')!.textContent = t.menuSectionTools;
-  document.getElementById('btn-toggle-lang')!.textContent = state.lang === 'ja' ? 'Language: English' : '表示言語: 日本語';
-  document.getElementById('btn-toggle-ui-theme')!.textContent =
-    state.uiTheme === 'dark' ? `☀ ${t.uiThemeLight}` : `🌙 ${t.uiThemeDark}`;
-  document.getElementById('btn-get-search-skill')!.textContent = t.getSearchSkill;
-  document.getElementById('btn-get-skill')!.textContent = t.getSkill;
+  document.getElementById('menu-sec-skill')!.textContent = t.menuSectionSkill;
+  document.getElementById('menu-sec-display')!.textContent = t.menuSectionDisplay;
+  document.getElementById('lbl-appearance')!.textContent = t.appearanceLabel;
+  document.getElementById('lbl-language')!.textContent = t.languageLabel;
+
+  const btnLight = document.getElementById('btn-ui-light')!;
+  const btnDark = document.getElementById('btn-ui-dark')!;
+  btnLight.textContent = t.uiThemeLight;
+  btnDark.textContent = t.uiThemeDark;
+  btnLight.classList.toggle('is-active', state.uiTheme === 'light');
+  btnDark.classList.toggle('is-active', state.uiTheme === 'dark');
+
+  document.getElementById('btn-lang-ja')!.classList.toggle('is-active', state.lang === 'ja');
+  document.getElementById('btn-lang-en')!.classList.toggle('is-active', state.lang === 'en');
+
+  document.getElementById('btn-get-search-skill')!.textContent = t.skillSearchShort;
+  document.getElementById('btn-get-skill')!.textContent = t.skillSubmitShort;
   document.getElementById('btn-refresh')!.textContent = t.refresh;
   document.getElementById('btn-open-create')!.textContent = t.newRequest;
 
@@ -510,12 +547,12 @@ function applyStaticTranslations(): void {
   document.getElementById('legend-text-investigating')!.textContent = statusLabel('investigating');
   document.getElementById('legend-text-uninvestigated')!.textContent = statusLabel('uninvestigated');
 
-  document.getElementById('theme-picker-label')!.textContent = t.themeLabel;
-  document.getElementById('btn-toggle-picker')!.textContent = t.colorPickerBtn;
-  document.getElementById('btn-export-svg')!.textContent = t.exportSvg;
-  document.getElementById('btn-export-png')!.textContent = t.exportPng;
-  document.getElementById('btn-export-md')!.textContent = t.exportMd;
-  document.getElementById('btn-export-csv')!.textContent = t.exportCsv;
+  document.getElementById('theme-picker-label')!.textContent = t.paletteLabel;
+  document.getElementById('btn-toggle-picker')!.textContent = t.customizeShort;
+  document.getElementById('btn-export-svg')!.textContent = t.exportSvgShort;
+  document.getElementById('btn-export-png')!.textContent = t.exportPngShort;
+  document.getElementById('btn-export-md')!.textContent = t.exportMdShort;
+  document.getElementById('btn-export-csv')!.textContent = t.exportCsvShort;
 
   document.getElementById('btn-copy-link')!.textContent = t.copyUrl;
   document.getElementById('btn-close-drawer')!.textContent = t.close;
@@ -537,6 +574,7 @@ function applyStaticTranslations(): void {
 
 function setMenuOpen(open: boolean): void {
   state.menuOpen = open;
+  if (open) showTooltip(null);
   const pop = document.getElementById('menu-popover')!;
   const btn = document.getElementById('btn-menu')!;
   pop.classList.toggle('is-open', open);
@@ -554,28 +592,35 @@ function bindEvents(): void {
   document.addEventListener('click', () => {
     if (state.menuOpen) setMenuOpen(false);
   });
+  document.getElementById('radar-canvas')!.addEventListener('mouseleave', () => showTooltip(null));
+  window.addEventListener('scroll', () => showTooltip(null), { passive: true });
+  window.addEventListener('blur', () => showTooltip(null));
 
-  document.getElementById('btn-toggle-lang')!.addEventListener('click', () => {
-    state.lang = state.lang === 'ja' ? 'en' : 'ja';
+  const switchLang = (next: Lang) => {
+    if (state.lang === next) return;
+    state.lang = next;
     saveLang(state.lang);
-    setMenuOpen(false);
     applyStaticTranslations();
     renderContent();
     renderDrawer();
-  });
+  };
+  document.getElementById('btn-lang-ja')!.addEventListener('click', () => switchLang('ja'));
+  document.getElementById('btn-lang-en')!.addEventListener('click', () => switchLang('en'));
 
-  document.getElementById('btn-toggle-ui-theme')!.addEventListener('click', () => {
-    state.uiTheme = state.uiTheme === 'dark' ? 'light' : 'dark';
+  const switchUiTheme = (next: UiTheme) => {
+    if (state.uiTheme === next) return;
+    state.uiTheme = next;
     applyUiTheme(state.uiTheme);
     if (!state.themeId || state.themeId === 'default' || state.themeId === 'dark') {
       state.themeId = state.uiTheme === 'dark' ? 'dark' : 'default';
       state.liveThemeOverride = null;
       localStorage.setItem(THEME_STORAGE_KEY, state.themeId);
     }
-    setMenuOpen(false);
     applyStaticTranslations();
     renderContent();
-  });
+  };
+  document.getElementById('btn-ui-light')!.addEventListener('click', () => switchUiTheme('light'));
+  document.getElementById('btn-ui-dark')!.addEventListener('click', () => switchUiTheme('dark'));
 
   document.getElementById('btn-get-search-skill')!.addEventListener('click', () => {
     setMenuOpen(false);
@@ -802,6 +847,8 @@ function bindEvents(): void {
 }
 
 function openCreateModal(prefillName = ''): void {
+  showTooltip(null);
+  setMenuOpen(false);
   state.createModalOpen = true;
   state.createError = null;
 
@@ -909,6 +956,8 @@ async function handleVote(item: TechItem): Promise<void> {
 }
 
 async function selectItem(item: TechItem): Promise<void> {
+  showTooltip(null);
+  setMenuOpen(false);
   state.selectedId = item.id;
   state.selectedDetail = null;
   state.detailLoading = true;
@@ -1095,7 +1144,7 @@ function renderDrawer(): void {
 
 function showTooltip(item: TechItem | null, event?: MouseEvent): void {
   const tip = document.getElementById('radar-tooltip')!;
-  if (!item || !event) {
+  if (!item || !event || state.menuOpen || state.createModalOpen || state.selectedId !== null) {
     tip.classList.remove('is-visible');
     return;
   }
@@ -1219,7 +1268,25 @@ function renderContent(): void {
   document.title = displayTitle;
   const titleEl = document.getElementById('app-title')!;
   titleEl.textContent = displayTitle;
-  titleEl.title = state.data.title;
+  if (state.data.nickname && state.data.nickname !== state.data.title) {
+    titleEl.title = state.data.title;
+  } else {
+    titleEl.removeAttribute('title');
+  }
+
+  const brandEl = document.getElementById('brand-mark')!;
+  if (state.data.icon) {
+    if (state.data.iconIsImage) {
+      brandEl.classList.add('is-image');
+      brandEl.innerHTML = `<img src="${escapeHtml(state.data.icon)}" alt="" />`;
+    } else {
+      brandEl.classList.remove('is-image');
+      brandEl.textContent = state.data.icon;
+    }
+  } else {
+    brandEl.classList.remove('is-image');
+    brandEl.textContent = '◎';
+  }
   document.getElementById('demo-badge')!.style.display = state.data.demoMode ? 'inline-block' : 'none';
   document.getElementById('btn-open-create')!.style.display = state.data.allowCreate ? 'inline-flex' : 'none';
 

@@ -37,6 +37,7 @@ func New(cfg *config.Config, provider redmine.Provider, staticFS fs.FS) *Server 
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/meta", s.handleGetMeta)
+	s.mux.HandleFunc("GET /api/icon", s.handleGetIcon)
 	s.mux.HandleFunc("GET /api/radar", s.handleGetRadar)
 	s.mux.HandleFunc("GET /api/items/{id}", s.handleGetItemDetail)
 	s.mux.HandleFunc("GET /api/attachments/{id}", s.handleGetAttachmentImage)

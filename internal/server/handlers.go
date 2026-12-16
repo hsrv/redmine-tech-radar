@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +21,69 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"status":   "ok",
 		"demoMode": s.cfg.DemoMode,
 	})
+}
+
+func (s *Server) handleGetIcon(w http.ResponseWriter, r *http.Request) {
+	icon := strings.TrimSpace(s.cfg.Server.Icon)
+	if icon == "" || !isLocalIconFile(icon) {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := os.ReadFile(icon)
+	if err != nil || len(data) == 0 || len(data) > 2<<20 {
+		http.NotFound(w, r)
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(icon))
+	ct := ""
+	switch ext {
+	case ".png":
+		ct = "image/png"
+	case ".jpg", ".jpeg":
+		ct = "image/jpeg"
+	case ".gif":
+		ct = "image/gif"
+	case ".webp":
+		ct = "image/webp"
+	case ".ico":
+		ct = "image/x-icon"
+	case ".svg":
+		ct = "image/svg+xml"
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func isLocalIconFile(icon string) bool {
+	if strings.HasPrefix(icon, "http://") || strings.HasPrefix(icon, "https://") || strings.HasPrefix(icon, "data:") {
+		return false
+	}
+	ext := strings.ToLower(filepath.Ext(icon))
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".svg":
+		return true
+	}
+	return false
+}
+
+func resolveIconPayload(icon string) (string, bool) {
+	icon = strings.TrimSpace(icon)
+	if icon == "" {
+		return "", false
+	}
+	if strings.HasPrefix(icon, "http://") || strings.HasPrefix(icon, "https://") {
+		return icon, true
+	}
+	if isLocalIconFile(icon) {
+		return "./api/icon", true
+	}
+	// Treat as emoji or short text symbol.
+	return icon, false
 }
 
 func (s *Server) handleGetMeta(w http.ResponseWriter, r *http.Request) {
@@ -252,9 +317,13 @@ func (s *Server) buildRadarPayload(items []model.TechItem) model.RadarPayload {
 		},
 	}
 
+	iconVal, iconIsImg := resolveIconPayload(s.cfg.Server.Icon)
+
 	return model.RadarPayload{
 		Title:          s.cfg.Server.Title,
 		Nickname:       s.cfg.Server.Nickname,
+		Icon:           iconVal,
+		IconIsImage:    iconIsImg,
 		DemoMode:       s.cfg.DemoMode,
 		AllowCreate:    s.cfg.Redmine.AllowCreate,
 		AllowVote:      s.cfg.Redmine.AllowVote,
