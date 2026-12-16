@@ -38,6 +38,7 @@ interface AppState {
   votingId: number | null;
   votedIds: Set<number>;
   createModalOpen: boolean;
+  createMode: 'pain' | 'tech';
   createError: string | null;
   creating: boolean;
 }
@@ -134,6 +135,7 @@ const state: AppState = {
   votingId: null,
   votedIds: loadVotedIds(),
   createModalOpen: false,
+  createMode: 'pain',
   createError: null,
   creating: false,
 };
@@ -481,19 +483,23 @@ function buildShell(): void {
           <button class="btn btn-sm" id="btn-close-modal" type="button"></button>
         </div>
         <form class="modal-body" id="create-form">
+          <div class="create-mode-tabs" role="tablist">
+            <button type="button" class="create-mode-tab is-active" id="tab-create-pain" role="tab" aria-selected="true"></button>
+            <button type="button" class="create-mode-tab" id="tab-create-tech" role="tab" aria-selected="false"></button>
+          </div>
           <div id="create-error" class="error-banner" style="display:none"></div>
-          <div class="form-field">
+          <div class="form-field" id="field-wrap-reason">
+            <label for="input-reason" id="lbl-reason"></label>
+            <textarea id="input-reason" name="reason" rows="3" maxlength="2000"></textarea>
+          </div>
+          <div class="form-field" id="field-wrap-tech-name">
             <label for="input-tech-name" id="lbl-tech-name"></label>
-            <input id="input-tech-name" name="name" type="text" required maxlength="120" />
+            <input id="input-tech-name" name="name" type="text" maxlength="120" />
           </div>
           <div id="dup-warning-box" class="dup-warning" style="display:none"></div>
           <div class="form-field">
             <label for="input-quadrant" id="lbl-quadrant"></label>
             <select id="input-quadrant" name="quadrantId"></select>
-          </div>
-          <div class="form-field">
-            <label for="input-reason" id="lbl-reason"></label>
-            <textarea id="input-reason" name="reason" rows="3" maxlength="2000"></textarea>
           </div>
           <div class="form-field">
             <label for="input-ref-url" id="lbl-ref-url"></label>
@@ -568,17 +574,18 @@ function applyStaticTranslations(): void {
   document.getElementById('drawer-redmine-link')!.textContent = t.openInRedmine;
 
   document.getElementById('create-modal-title')!.textContent = t.modalCreateTitle;
+  document.getElementById('tab-create-pain')!.textContent = t.createTabPain;
+  document.getElementById('tab-create-tech')!.textContent = t.createTabTech;
   document.getElementById('btn-close-modal')!.textContent = t.close;
-  document.getElementById('lbl-tech-name')!.textContent = t.fieldTechName;
   (document.getElementById('input-tech-name') as HTMLInputElement).placeholder = t.fieldTechNamePh;
   document.getElementById('lbl-quadrant')!.textContent = t.fieldQuadrant;
-  document.getElementById('lbl-reason')!.textContent = t.fieldReason;
   (document.getElementById('input-reason') as HTMLTextAreaElement).placeholder = t.fieldReasonPh;
   document.getElementById('lbl-ref-url')!.textContent = t.fieldRefUrl;
   document.getElementById('lbl-requester')!.textContent = t.fieldRequester;
   (document.getElementById('input-requester') as HTMLInputElement).placeholder = t.fieldRequesterPh;
   document.getElementById('btn-cancel-create')!.textContent = t.cancel;
   document.getElementById('btn-submit-create')!.textContent = state.creating ? t.submittingCreate : t.submitCreate;
+  applyCreateModeUI();
 }
 
 function setMenuOpen(open: boolean): void {
@@ -849,21 +856,40 @@ function bindEvents(): void {
   const nameInput = document.getElementById('input-tech-name') as HTMLInputElement;
   nameInput.addEventListener('input', () => updateDuplicateHint(nameInput.value));
 
+  document.getElementById('tab-create-pain')!.addEventListener('click', () => {
+    state.createMode = 'pain';
+    applyCreateModeUI();
+    (document.getElementById('input-reason') as HTMLTextAreaElement).focus();
+  });
+  document.getElementById('tab-create-tech')!.addEventListener('click', () => {
+    state.createMode = 'tech';
+    applyCreateModeUI();
+    nameInput.focus();
+  });
+
   const createForm = document.getElementById('create-form') as HTMLFormElement;
   createForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (state.creating) return;
 
     const fd = new FormData(createForm);
+    let techName = String(fd.get('name') ?? '').trim();
+    const reasonText = String(fd.get('reason') ?? '').trim();
+    if (!techName && state.createMode === 'pain' && reasonText) {
+      const firstLine = reasonText.split(/\r?\n/)[0].trim();
+      const short = [...firstLine].slice(0, 36).join('');
+      techName = msg().painSubjectPrefix + short + ([...firstLine].length > 36 ? '…' : '');
+    }
+
     state.creating = true;
     state.createError = null;
     updateCreateModalUI();
 
     try {
       const created = await createItem({
-        name: String(fd.get('name') ?? '').trim(),
+        name: techName,
         quadrantId: String(fd.get('quadrantId') ?? ''),
-        reason: String(fd.get('reason') ?? '').trim(),
+        reason: reasonText,
         referenceUrl: String(fd.get('referenceUrl') ?? '').trim(),
         requester: String(fd.get('requester') ?? '').trim(),
       });
@@ -889,10 +915,50 @@ function bindEvents(): void {
   });
 }
 
+function applyCreateModeUI(): void {
+  const t = msg();
+  const isPain = state.createMode === 'pain';
+  const tabPain = document.getElementById('tab-create-pain');
+  const tabTech = document.getElementById('tab-create-tech');
+  if (tabPain && tabTech) {
+    tabPain.classList.toggle('is-active', isPain);
+    tabTech.classList.toggle('is-active', !isPain);
+    tabPain.setAttribute('aria-selected', String(isPain));
+    tabTech.setAttribute('aria-selected', String(!isPain));
+  }
+
+  const nameInput = document.getElementById('input-tech-name') as HTMLInputElement | null;
+  const reasonInput = document.getElementById('input-reason') as HTMLTextAreaElement | null;
+  const lblName = document.getElementById('lbl-tech-name');
+  const lblReason = document.getElementById('lbl-reason');
+  const wrapName = document.getElementById('field-wrap-tech-name');
+  const wrapReason = document.getElementById('field-wrap-reason');
+  const dupBox = document.getElementById('dup-warning-box');
+  const form = document.getElementById('create-form');
+  const errEl = document.getElementById('create-error');
+
+  if (nameInput && reasonInput && lblName && lblReason) {
+    nameInput.required = !isPain;
+    reasonInput.required = isPain;
+    lblName.textContent = isPain ? t.fieldTechNameOpt : t.fieldTechName;
+    lblReason.textContent = isPain ? t.fieldReasonReq : t.fieldReason;
+  }
+
+  // Place the primary field first in DOM order depending on the selected tab.
+  if (form && errEl && wrapName && wrapReason && dupBox) {
+    if (isPain) {
+      errEl.after(wrapReason, wrapName, dupBox);
+    } else {
+      errEl.after(wrapName, dupBox, wrapReason);
+    }
+  }
+}
+
 function openCreateModal(prefillName = ''): void {
   showTooltip(null);
   setMenuOpen(false);
   state.createModalOpen = true;
+  state.createMode = prefillName ? 'tech' : 'pain';
   state.createError = null;
 
   const qSelect = document.getElementById('input-quadrant') as HTMLSelectElement;
@@ -901,6 +967,7 @@ function openCreateModal(prefillName = ''): void {
     .join('');
 
   const nameInput = document.getElementById('input-tech-name') as HTMLInputElement;
+  const reasonInput = document.getElementById('input-reason') as HTMLTextAreaElement;
   if (prefillName) {
     nameInput.value = prefillName;
   }
@@ -910,9 +977,10 @@ function openCreateModal(prefillName = ''): void {
     reqInput.value = state.data.currentUser;
   }
 
+  applyCreateModeUI();
   updateDuplicateHint(nameInput.value);
   updateCreateModalUI();
-  setTimeout(() => nameInput.focus(), 30);
+  setTimeout(() => (state.createMode === 'pain' ? reasonInput.focus() : nameInput.focus()), 30);
 }
 
 function closeCreateModal(): void {
