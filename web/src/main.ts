@@ -1,6 +1,6 @@
 import './style.css';
 import { createItem, fetchItemDetail, fetchRadar, refreshRadarCache, voteItem } from './api';
-import { buildMarkdownTable, buildRadarColorsYaml, downloadCsv, downloadRadarPng, downloadRadarSvg, downloadSkillMarkdown } from './export';
+import { buildMarkdownTable, buildRadarColorsYaml, downloadCsv, downloadRadarPng, downloadRadarSvg, downloadSearchSkillMarkdown, downloadSkillMarkdown } from './export';
 import { detectInitialLang, getMessages, saveLang, type Lang, type Messages } from './i18n';
 import { escapeHtml, renderSafeMarkup } from './markdown';
 import { renderRadarSvg } from './radarSvg';
@@ -352,6 +352,7 @@ function buildShell(): void {
             <button class="menu-item" id="btn-export-csv" type="button" role="menuitem"></button>
             <div class="menu-divider"></div>
             <div class="menu-section-label" id="menu-sec-tools"></div>
+            <button class="menu-item" id="btn-get-search-skill" type="button" role="menuitem"></button>
             <button class="menu-item" id="btn-get-skill" type="button" role="menuitem"></button>
             <div class="menu-select-row">
               <span id="theme-picker-label"></span>
@@ -490,6 +491,7 @@ function applyStaticTranslations(): void {
   document.getElementById('btn-toggle-lang')!.textContent = state.lang === 'ja' ? 'Language: English' : '表示言語: 日本語';
   document.getElementById('btn-toggle-ui-theme')!.textContent =
     state.uiTheme === 'dark' ? `☀ ${t.uiThemeLight}` : `🌙 ${t.uiThemeDark}`;
+  document.getElementById('btn-get-search-skill')!.textContent = t.getSearchSkill;
   document.getElementById('btn-get-skill')!.textContent = t.getSkill;
   document.getElementById('btn-refresh')!.textContent = t.refresh;
   document.getElementById('btn-open-create')!.textContent = t.newRequest;
@@ -575,11 +577,19 @@ function bindEvents(): void {
     renderContent();
   });
 
+  document.getElementById('btn-get-search-skill')!.addEventListener('click', () => {
+    setMenuOpen(false);
+    if (state.data) {
+      downloadSearchSkillMarkdown(state.data);
+      showToast('Search SKILL.md downloaded');
+    }
+  });
+
   document.getElementById('btn-get-skill')!.addEventListener('click', () => {
     setMenuOpen(false);
     if (state.data) {
       downloadSkillMarkdown(state.data);
-      showToast('SKILL.md downloaded');
+      showToast('Submit SKILL.md downloaded');
     }
   });
 
