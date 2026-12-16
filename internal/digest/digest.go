@@ -17,13 +17,16 @@ import (
 	"github.com/hsrv/redmine-tech-radar/internal/model"
 )
 
-// Summary holds the 3 selected weekly digest sections.
+// Summary holds the weekly digest sections.
 type Summary struct {
-	GeneratedAt          time.Time
-	WindowDays           int
-	NewlyInvestigated    []model.TechItem
+	GeneratedAt            time.Time
+	WindowDays             int
+	RingFieldName          string
+	NewlyInvestigated      []model.TechItem
+	RingMoved              []model.TechItem
 	TopVotedUninvestigated []model.TechItem
-	NewlyAdded           []model.TechItem
+	NewlyAdded             []model.TechItem
+	NewlyArchived          []model.TechItem
 }
 
 // BuildSummary computes the weekly digest sections from the current radar items.
@@ -44,11 +47,20 @@ func BuildSummary(items []model.TechItem, now time.Time, days, topVotesLimit int
 	var uninvestigated []model.TechItem
 	for _, it := range items {
 		if it.Archived {
+			if !it.UpdatedOn.IsZero() && it.UpdatedOn.After(cutoff) {
+				s.NewlyArchived = append(s.NewlyArchived, it)
+			}
 			continue
 		}
-		if it.InvestigationStatus == model.StatusInvestigated && !it.UpdatedOn.IsZero() && it.UpdatedOn.After(cutoff) {
+
+		isMoved := (it.Movement == model.MovementUp || it.Movement == model.MovementDown) &&
+			!it.UpdatedOn.IsZero() && it.UpdatedOn.After(cutoff)
+		if isMoved {
+			s.RingMoved = append(s.RingMoved, it)
+		} else if it.InvestigationStatus == model.StatusInvestigated && !it.UpdatedOn.IsZero() && it.UpdatedOn.After(cutoff) {
 			s.NewlyInvestigated = append(s.NewlyInvestigated, it)
 		}
+
 		if it.InvestigationStatus == model.StatusUninvestigated {
 			uninvestigated = append(uninvestigated, it)
 		}
@@ -59,6 +71,10 @@ func BuildSummary(items []model.TechItem, now time.Time, days, topVotesLimit int
 
 	sort.Slice(s.NewlyInvestigated, func(i, j int) bool {
 		return s.NewlyInvestigated[i].UpdatedOn.After(s.NewlyInvestigated[j].UpdatedOn)
+	})
+
+	sort.Slice(s.RingMoved, func(i, j int) bool {
+		return s.RingMoved[i].UpdatedOn.After(s.RingMoved[j].UpdatedOn)
 	})
 
 	sort.Slice(uninvestigated, func(i, j int) bool {
@@ -74,6 +90,10 @@ func BuildSummary(items []model.TechItem, now time.Time, days, topVotesLimit int
 
 	sort.Slice(s.NewlyAdded, func(i, j int) bool {
 		return s.NewlyAdded[i].CreatedOn.After(s.NewlyAdded[j].CreatedOn)
+	})
+
+	sort.Slice(s.NewlyArchived, func(i, j int) bool {
+		return s.NewlyArchived[i].UpdatedOn.After(s.NewlyArchived[j].UpdatedOn)
 	})
 
 	return s
@@ -109,6 +129,14 @@ func BuildTeamsAdaptiveCard(cfg *config.Config, s Summary) map[string]interface{
 		return strings.TrimRight(b.String(), "\n")
 	}
 
+	ringLabel := strings.TrimSpace(s.RingFieldName)
+	if ringLabel == "" {
+		ringLabel = strings.TrimSpace(cfg.Mapping.RingFieldName)
+	}
+	if ringLabel == "" {
+		ringLabel = "リング"
+	}
+
 	investigatedText := buildListBlock(
 		s.NewlyInvestigated,
 		"該当なし",
@@ -117,7 +145,23 @@ func BuildTeamsAdaptiveCard(cfg *config.Config, s Summary) map[string]interface{
 			if rn == "" {
 				rn = it.RingID
 			}
-			return fmt.Sprintf("%s（評価: **%s**）", formatLink(it), rn)
+			return fmt.Sprintf("%s（%s: **%s**）", formatLink(it), ringLabel, rn)
+		},
+	)
+
+	ringMovedText := buildListBlock(
+		s.RingMoved,
+		"該当なし",
+		func(it model.TechItem) string {
+			rn := ringNames[it.RingID]
+			if rn == "" {
+				rn = it.RingID
+			}
+			dir := "⬆️ アップ"
+			if it.Movement == model.MovementDown {
+				dir = "⬇️ ダウン"
+			}
+			return fmt.Sprintf("%s（%s → **%s**）", formatLink(it), dir, rn)
 		},
 	)
 
@@ -137,6 +181,18 @@ func BuildTeamsAdaptiveCard(cfg *config.Config, s Summary) map[string]interface{
 		},
 	)
 
+	archivedText := buildListBlock(
+		s.NewlyArchived,
+		"該当なし",
+		func(it model.TechItem) string {
+			status := strings.TrimSpace(it.RedmineStatusName)
+			if status == "" {
+				status = "アーカイブ"
+			}
+			return fmt.Sprintf("%s（%s）", formatLink(it), status)
+		},
+	)
+
 	body := []map[string]interface{}{
 		{
 			"type":   "TextBlock",
@@ -152,45 +208,55 @@ func BuildTeamsAdaptiveCard(cfg *config.Config, s Summary) map[string]interface{
 			"text":     fmt.Sprintf("集計日時: %s", s.GeneratedAt.Format("2006-01-02 15:04")),
 			"wrap":     true,
 		},
-		{
-			"type":      "TextBlock",
-			"weight":    "Bolder",
-			"separator": true,
-			"spacing":   "Medium",
-			"text":      fmt.Sprintf("1. 今週新しく「調査済み」になった技術（%d件）", len(s.NewlyInvestigated)),
-			"wrap":      true,
-		},
-		{
-			"type": "TextBlock",
-			"text": investigatedText,
-			"wrap": true,
-		},
-		{
-			"type":      "TextBlock",
-			"weight":    "Bolder",
-			"separator": true,
-			"spacing":   "Medium",
-			"text":      fmt.Sprintf("2. 未調査で「気になる (+1)」票が多い技術 トップ%d", cfg.Digest.TopVotesLimit),
-			"wrap":      true,
-		},
-		{
-			"type": "TextBlock",
-			"text": topVotedText,
-			"wrap": true,
-		},
-		{
-			"type":      "TextBlock",
-			"weight":    "Bolder",
-			"separator": true,
-			"spacing":   "Medium",
-			"text":      fmt.Sprintf("3. 今週新しく追加された技術（%d件）", len(s.NewlyAdded)),
-			"wrap":      true,
-		},
-		{
-			"type": "TextBlock",
-			"text": newlyAddedText,
-			"wrap": true,
-		},
+	}
+
+	sectionNo := 1
+	appendSection := func(heading, content string) {
+		body = append(body,
+			map[string]interface{}{
+				"type":      "TextBlock",
+				"weight":    "Bolder",
+				"separator": true,
+				"spacing":   "Medium",
+				"text":      fmt.Sprintf("%d. %s", sectionNo, heading),
+				"wrap":      true,
+			},
+			map[string]interface{}{
+				"type": "TextBlock",
+				"text": content,
+				"wrap": true,
+			},
+		)
+		sectionNo++
+	}
+
+	appendSection(
+		fmt.Sprintf("今週更新された「調査済み」技術（%d件）", len(s.NewlyInvestigated)),
+		investigatedText,
+	)
+
+	if len(s.RingMoved) > 0 {
+		appendSection(
+			fmt.Sprintf("今週「%s」が動いた技術（%d件）", ringLabel, len(s.RingMoved)),
+			ringMovedText,
+		)
+	}
+
+	appendSection(
+		fmt.Sprintf("未調査で「気になる (+1)」票が多い技術 トップ%d", cfg.Digest.TopVotesLimit),
+		topVotedText,
+	)
+
+	appendSection(
+		fmt.Sprintf("今週新しく追加された技術（%d件）", len(s.NewlyAdded)),
+		newlyAddedText,
+	)
+
+	if len(s.NewlyArchived) > 0 {
+		appendSection(
+			fmt.Sprintf("今週アーカイブされた技術（%d件）", len(s.NewlyArchived)),
+			archivedText,
+		)
 	}
 
 	card := map[string]interface{}{

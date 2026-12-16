@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -143,6 +144,11 @@ func runNotifyDigest(cfg *config.Config, provider redmine.Provider, dryRun bool)
 	}
 
 	summary := digest.BuildSummary(items, time.Now(), cfg.Digest.Days, cfg.Digest.TopVotesLimit)
+	if strings.TrimSpace(cfg.Mapping.RingFieldName) != "" {
+		summary.RingFieldName = strings.TrimSpace(cfg.Mapping.RingFieldName)
+	} else if rfp, ok := provider.(interface{ RingFieldName() string }); ok {
+		summary.RingFieldName = strings.TrimSpace(rfp.RingFieldName())
+	}
 	payload := digest.BuildTeamsAdaptiveCard(cfg, summary)
 
 	if dryRun {
@@ -154,8 +160,8 @@ func runNotifyDigest(cfg *config.Config, provider redmine.Provider, dryRun bool)
 	if err := digest.SendTeamsWebhook(ctx, cfg.Digest.WebhookURL, payload, 15*time.Second); err != nil {
 		log.Fatalf("digest: failed to send Teams webhook: %v", err)
 	}
-	log.Printf("Weekly digest sent to Microsoft Teams (investigated=%d, topVoted=%d, newlyAdded=%d)",
-		len(summary.NewlyInvestigated), len(summary.TopVotedUninvestigated), len(summary.NewlyAdded))
+	log.Printf("Weekly digest sent to Microsoft Teams (investigated=%d, ringMoved=%d, topVoted=%d, newlyAdded=%d, archived=%d)",
+		len(summary.NewlyInvestigated), len(summary.RingMoved), len(summary.TopVotedUninvestigated), len(summary.NewlyAdded), len(summary.NewlyArchived))
 }
 
 func runDiscoverRedmine(demo bool, baseURL, projectID, outPath string) {

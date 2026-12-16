@@ -28,8 +28,36 @@ type Provider interface {
 
 // Client communicates with a configured Redmine instance over REST API.
 type Client struct {
-	cfg        *config.Config
-	httpClient *http.Client
+	cfg           *config.Config
+	httpClient    *http.Client
+	mu            sync.RWMutex
+	ringFieldName string
+}
+
+// RingFieldName returns the Redmine custom field name detected for mapping.ring_field_id.
+func (c *Client) RingFieldName() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.ringFieldName
+}
+
+func (c *Client) captureRingFieldName(fields []redmineCustomField) {
+	c.mu.RLock()
+	alreadySet := c.ringFieldName != ""
+	c.mu.RUnlock()
+	if alreadySet {
+		return
+	}
+	for _, cf := range fields {
+		if cf.ID == c.cfg.Mapping.RingFieldID {
+			if name := strings.TrimSpace(cf.Name); name != "" {
+				c.mu.Lock()
+				c.ringFieldName = name
+				c.mu.Unlock()
+			}
+			return
+		}
+	}
 }
 
 func NewClient(cfg *config.Config) *Client {
@@ -142,6 +170,9 @@ func (c *Client) ListItems(ctx context.Context) ([]model.TechItem, error) {
 		}
 
 		for _, iss := range resp.Issues {
+			if c.cfg.Mapping.RingFieldID > 0 {
+				c.captureRingFieldName(iss.CustomFields)
+			}
 			items = append(items, mapIssueToItem(c.cfg, iss))
 		}
 

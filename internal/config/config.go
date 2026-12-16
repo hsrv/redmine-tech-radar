@@ -67,8 +67,9 @@ type MappingConfig struct {
 	QuadrantFieldID int               `yaml:"quadrant_field_id"`
 	Quadrants       []QuadrantMapping `yaml:"quadrants"`
 
-	RingFieldID int           `yaml:"ring_field_id"`
-	Rings       []RingMapping `yaml:"rings"`
+	RingFieldID   int           `yaml:"ring_field_id"`
+	RingFieldName string        `yaml:"ring_field_name"` // optional override; auto-detected from Redmine custom field name if empty
+	Rings         []RingMapping `yaml:"rings"`
 
 	TagsFieldID  int `yaml:"tags_field_id"`  // optional: comma-separated or multi-value custom field
 	VotesFieldID int `yaml:"votes_field_id"` // optional: integer custom field for +1 votes
