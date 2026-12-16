@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -99,23 +100,23 @@ func (s *Server) handleGetMeta(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) fetchRadarPayload(ctx context.Context) (model.RadarPayload, error) {
+	items, err := s.provider.ListItems(ctx)
+	if err != nil {
+		return model.RadarPayload{}, err
+	}
+	return s.buildRadarPayload(items), nil
+}
+
 func (s *Server) handleGetRadar(w http.ResponseWriter, r *http.Request) {
 	currentUser := s.extractTrustedUser(r)
 
-	if cached, ok := s.radarCache.Get(); ok {
-		cached.CurrentUser = currentUser
-		writeJSON(w, http.StatusOK, cached)
-		return
-	}
-
-	items, err := s.provider.ListItems(r.Context())
+	payload, err := s.radarCache.GetOrFetch(r.Context(), s.fetchRadarPayload)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "Redmineからデータ取得に失敗しました")
 		return
 	}
 
-	payload := s.buildRadarPayload(items)
-	s.radarCache.Set(payload)
 	payload.CurrentUser = currentUser
 	writeJSON(w, http.StatusOK, payload)
 }
@@ -183,7 +184,7 @@ func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientKey := extractClientIP(r)
+	clientKey := s.extractRateLimitKey(r)
 	if !s.createLimiter.Allow(clientKey) {
 		writeError(w, http.StatusTooManyRequests, "リクエスト回数が上限に達しました。しばらく待ってから再試行してください")
 		return
@@ -226,7 +227,7 @@ func (s *Server) handleVoteItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientKey := extractClientIP(r)
+	clientKey := s.extractRateLimitKey(r)
 	if !s.createLimiter.Allow("vote:" + clientKey) {
 		writeError(w, http.StatusTooManyRequests, "リクエスト回数が上限に達しました。しばらく待ってから再試行してください")
 		return
@@ -246,7 +247,22 @@ func (s *Server) handleVoteItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.radarCache.Invalidate()
+	// Update the cached item's vote count in-place (copy-on-write slice) to avoid triggering
+	// an expensive full Redmine refetch on every vote while keeping all users in sync.
+	updated := s.radarCache.UpdateIfPresent(func(p *model.RadarPayload) {
+		cloned := make([]model.TechItem, len(p.Items))
+		copy(cloned, p.Items)
+		for i := range cloned {
+			if cloned[i].ID == id {
+				cloned[i].Votes = votes
+				break
+			}
+		}
+		p.Items = cloned
+	})
+	if !updated {
+		s.radarCache.Invalidate()
+	}
 	writeJSON(w, http.StatusOK, model.VoteResponse{ID: id, Votes: votes})
 }
 
@@ -391,21 +407,41 @@ func extractClientIP(r *http.Request) string {
 	return host
 }
 
+func (s *Server) isTrustedProxy(remoteIP string) bool {
+	for _, p := range s.cfg.Server.TrustedProxies {
+		if strings.TrimSpace(p) == remoteIP {
+			return true
+		}
+	}
+	return false
+}
+
+// extractRateLimitKey derives a per-user/per-client key for rate limiting.
+// Behind a trusted reverse proxy (e.g. IIS), it uses the authenticated user header
+// or X-Forwarded-For so multiple users do not collide on 127.0.0.1.
+func (s *Server) extractRateLimitKey(r *http.Request) string {
+	if user := s.extractTrustedUser(r); user != "" {
+		return "user:" + user
+	}
+	remoteIP := extractClientIP(r)
+	if s.isTrustedProxy(remoteIP) {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			first := strings.TrimSpace(strings.Split(xff, ",")[0])
+			if ip := net.ParseIP(first); ip != nil {
+				return "ip:" + ip.String()
+			}
+		}
+	}
+	return "ip:" + remoteIP
+}
+
 // extractTrustedUser reads the configured IIS/proxy auth header ONLY when RemoteAddr is in trusted_proxies.
 func (s *Server) extractTrustedUser(r *http.Request) string {
 	headerName := strings.TrimSpace(s.cfg.Server.TrustedUserHeader)
 	if headerName == "" {
 		return ""
 	}
-	remoteIP := extractClientIP(r)
-	trusted := false
-	for _, p := range s.cfg.Server.TrustedProxies {
-		if strings.TrimSpace(p) == remoteIP {
-			trusted = true
-			break
-		}
-	}
-	if !trusted {
+	if !s.isTrustedProxy(extractClientIP(r)) {
 		return ""
 	}
 	raw := strings.TrimSpace(r.Header.Get(headerName))

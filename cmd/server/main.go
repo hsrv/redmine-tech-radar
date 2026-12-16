@@ -79,6 +79,13 @@ func main() {
 	}
 
 	srv := server.New(cfg, provider, webFS)
+	go func() {
+		warmCtx, warmCancel := context.WithTimeout(context.Background(), time.Duration(cfg.Redmine.TimeoutSeconds)*time.Second)
+		defer warmCancel()
+		if err := srv.Warmup(warmCtx); err != nil {
+			log.Printf("Initial cache warmup skipped: %v", err)
+		}
+	}()
 	httpServer := &http.Server{
 		Addr:              cfg.Server.Listen,
 		Handler:           srv.Handler(),

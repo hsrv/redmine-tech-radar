@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -74,6 +75,12 @@ func (s *Server) Handler() http.Handler {
 		h = http.StripPrefix(bp, h)
 	}
 	return securityHeadersMiddleware(h)
+}
+
+// Warmup pre-populates the radar cache in the background so the first user request is fast.
+func (s *Server) Warmup(ctx context.Context) error {
+	_, err := s.radarCache.GetOrFetch(ctx, s.fetchRadarPayload)
+	return err
 }
 
 func securityHeadersMiddleware(next http.Handler) http.Handler {

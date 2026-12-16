@@ -171,3 +171,44 @@ func TestSkillAPIs(t *testing.T) {
 		t.Fatalf("expected non-empty PNG body, got %d bytes", rec.Body.Len())
 	}
 }
+
+func TestProxyRateLimitPerUser(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.DemoMode = true
+	cfg.Redmine.CreateRateLimitPerMin = 1
+	cfg.Server.TrustedUserHeader = "X-Remote-User"
+	cfg.Server.TrustedProxies = []string{"127.0.0.1"}
+
+	srv := New(cfg, redmine.NewDemoProvider(cfg), nil)
+	handler := srv.Handler()
+
+	// Alice votes once via IIS proxy (127.0.0.1) -> 200
+	req1 := httptest.NewRequest(http.MethodPost, "/api/items/101/vote", nil)
+	req1.RemoteAddr = "127.0.0.1:50001"
+	req1.Header.Set("X-Remote-User", `CORP\alice`)
+	rec1 := httptest.NewRecorder()
+	handler.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("expected 200 for alice first vote, got %d", rec1.Code)
+	}
+
+	// Alice votes a second time within 1 min -> 429
+	req2 := httptest.NewRequest(http.MethodPost, "/api/items/101/vote", nil)
+	req2.RemoteAddr = "127.0.0.1:50002"
+	req2.Header.Set("X-Remote-User", `CORP\alice`)
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 for alice second vote, got %d", rec2.Code)
+	}
+
+	// Bob votes via the same IIS proxy (127.0.0.1) -> must NOT be blocked by alice -> 200
+	req3 := httptest.NewRequest(http.MethodPost, "/api/items/101/vote", nil)
+	req3.RemoteAddr = "127.0.0.1:50003"
+	req3.Header.Set("X-Remote-User", `CORP\bob`)
+	rec3 := httptest.NewRecorder()
+	handler.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("expected 200 for bob first vote behind proxy, got %d", rec3.Code)
+	}
+}

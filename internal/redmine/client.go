@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,12 +27,47 @@ type Provider interface {
 	GetAttachmentContent(ctx context.Context, id int) (data []byte, contentType string, filename string, err error)
 }
 
+type movementCacheEntry struct {
+	updatedOn time.Time
+	movement  model.Movement
+}
+
+type httpStatusError struct {
+	StatusCode int
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("redmine returned status %d", e.StatusCode)
+}
+
 // Client communicates with a configured Redmine instance over REST API.
 type Client struct {
 	cfg           *config.Config
 	httpClient    *http.Client
 	mu            sync.RWMutex
 	ringFieldName string
+
+	movementMu    sync.RWMutex
+	movementCache map[int]movementCacheEntry
+
+	issueLocksMu sync.Mutex
+	issueLocks   map[int]*sync.Mutex
+}
+
+func (c *Client) lockIssue(id int) func() {
+	c.issueLocksMu.Lock()
+	if c.issueLocks == nil {
+		c.issueLocks = make(map[int]*sync.Mutex)
+	}
+	m, ok := c.issueLocks[id]
+	if !ok {
+		m = &sync.Mutex{}
+		c.issueLocks[id] = m
+	}
+	c.issueLocksMu.Unlock()
+
+	m.Lock()
+	return m.Unlock
 }
 
 // RingFieldName returns the Redmine custom field name detected for mapping.ring_field_id.
@@ -62,7 +98,9 @@ func (c *Client) captureRingFieldName(fields []redmineCustomField) {
 
 func NewClient(cfg *config.Config) *Client {
 	return &Client{
-		cfg: cfg,
+		cfg:           cfg,
+		movementCache: make(map[int]movementCacheEntry),
+		issueLocks:    make(map[int]*sync.Mutex),
 		httpClient: &http.Client{
 			Timeout: time.Duration(cfg.Redmine.TimeoutSeconds) * time.Second,
 			// Prevent following redirects to arbitrary hosts (SSRF hardening).
@@ -129,6 +167,7 @@ type redmineRelation struct {
 
 type redmineIssue struct {
 	ID           int                  `json:"id"`
+	LockVersion  int                  `json:"lock_version"`
 	Project      redmineRef           `json:"project"`
 	Tracker      redmineRef           `json:"tracker"`
 	Status       redmineRef           `json:"status"`
@@ -202,6 +241,16 @@ func (c *Client) enrichAutoMovement(ctx context.Context, items []model.TechItem)
 		if !it.CreatedOn.IsZero() && it.UpdatedOn.Sub(it.CreatedOn) < time.Minute {
 			continue
 		}
+		// Reuse memoized movement when updatedOn has not changed (avoids N+1 journal fetches).
+		c.movementMu.RLock()
+		cached, hit := c.movementCache[it.ID]
+		c.movementMu.RUnlock()
+		if hit && cached.updatedOn.Equal(it.UpdatedOn) {
+			if cached.movement != model.MovementNone {
+				items[i].Movement = cached.movement
+			}
+			continue
+		}
 		candidateIdx = append(candidateIdx, i)
 	}
 	if len(candidateIdx) == 0 {
@@ -224,9 +273,19 @@ func (c *Client) enrichAutoMovement(ctx context.Context, items []model.TechItem)
 			if err := c.doJSON(ctx, http.MethodGet, endpoint, nil, &resp); err != nil {
 				return
 			}
-			if mv := detectRingMovementFromJournals(c.cfg, resp.Issue.Journals, items[i].RingID, cutoff); mv != model.MovementNone {
+			mv := detectRingMovementFromJournals(c.cfg, resp.Issue.Journals, items[i].RingID, cutoff)
+			if mv != model.MovementNone {
 				items[i].Movement = mv
 			}
+			c.movementMu.Lock()
+			if c.movementCache == nil {
+				c.movementCache = make(map[int]movementCacheEntry)
+			}
+			c.movementCache[items[i].ID] = movementCacheEntry{
+				updatedOn: items[i].UpdatedOn,
+				movement:  mv,
+			}
+			c.movementMu.Unlock()
 		}(idx)
 	}
 	wg.Wait()
@@ -319,37 +378,78 @@ func (c *Client) VoteItem(ctx context.Context, id int, voter string) (int, error
 	if id <= 0 {
 		return 0, fmt.Errorf("invalid issue id")
 	}
-	endpoint := fmt.Sprintf("%s/issues/%d.json", c.cfg.Redmine.BaseURL, id)
-	var current issueDetailResponse
-	if err := c.doJSON(ctx, http.MethodGet, endpoint, nil, &current); err != nil {
-		return 0, fmt.Errorf("fetch issue %d for vote: %w", id, err)
-	}
-	if !projectMatches(c.cfg.Redmine.ProjectID, current.Issue.Project) {
-		return 0, fmt.Errorf("issue %d does not belong to configured project", id)
+
+	// Serialize concurrent votes for the same issue within this server to prevent lost updates.
+	unlock := c.lockIssue(id)
+	defer unlock()
+
+	const maxAttempts = 3
+	putEndpoint := fmt.Sprintf("%s/issues/%d.json", c.cfg.Redmine.BaseURL, id)
+	getEndpoint := putEndpoint
+	if c.cfg.Mapping.VotesFieldID <= 0 {
+		getEndpoint = putEndpoint + "?include=journals"
 	}
 
-	newVotes := extractVotes(c.cfg, current.Issue) + 1
-	issueUpdate := map[string]interface{}{}
-	if c.cfg.Mapping.VotesFieldID > 0 {
-		issueUpdate["custom_fields"] = []map[string]interface{}{
-			{
-				"id":    c.cfg.Mapping.VotesFieldID,
-				"value": strconv.Itoa(newVotes),
-			},
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		var current issueDetailResponse
+		if err := c.doJSON(ctx, http.MethodGet, getEndpoint, nil, &current); err != nil {
+			return 0, fmt.Errorf("fetch issue %d for vote: %w", id, err)
 		}
-	} else {
-		note := "[+1 気になる] Tech Radar から関心表明がありました"
-		if v := strings.TrimSpace(voter); v != "" {
-			note = fmt.Sprintf("[+1 気になる] %s さんが関心表明しました (Tech Radar)", v)
+		if !projectMatches(c.cfg.Redmine.ProjectID, current.Issue.Project) {
+			return 0, fmt.Errorf("issue %d does not belong to configured project", id)
 		}
-		issueUpdate["notes"] = note
-	}
 
-	payload := map[string]interface{}{"issue": issueUpdate}
-	if err := c.doJSON(ctx, http.MethodPut, endpoint, payload, nil); err != nil {
+		var newVotes int
+		issueUpdate := map[string]interface{}{
+			"lock_version": current.Issue.LockVersion,
+		}
+		if c.cfg.Mapping.VotesFieldID > 0 {
+			newVotes = extractVotes(c.cfg, current.Issue) + 1
+			issueUpdate["custom_fields"] = []map[string]interface{}{
+				{
+					"id":    c.cfg.Mapping.VotesFieldID,
+					"value": strconv.Itoa(newVotes),
+				},
+			}
+		} else {
+			newVotes = countVoteNotes(current.Issue.Journals) + 1
+			note := "[+1 気になる] Tech Radar から関心表明がありました"
+			if v := strings.TrimSpace(voter); v != "" {
+				note = fmt.Sprintf("[+1 気になる] %s さんが関心表明しました (Tech Radar)", v)
+			}
+			issueUpdate["notes"] = note
+		}
+
+		payload := map[string]interface{}{"issue": issueUpdate}
+		err := c.doJSON(ctx, http.MethodPut, putEndpoint, payload, nil)
+		if err == nil {
+			return newVotes, nil
+		}
+
+		// Retry on Redmine optimistic locking conflict (409 Conflict).
+		var statusErr *httpStatusError
+		if errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusConflict && attempt < maxAttempts-1 {
+			backoff := time.Duration(attempt+1) * 50 * time.Millisecond
+			select {
+			case <-time.After(backoff):
+				continue
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
+		}
 		return 0, fmt.Errorf("update vote on issue %d: %w", id, err)
 	}
-	return newVotes, nil
+	return 0, fmt.Errorf("update vote on issue %d: conflict retry limit exceeded", id)
+}
+
+func countVoteNotes(journals []redmineJournal) int {
+	count := 0
+	for _, j := range journals {
+		if strings.Contains(j.Notes, "[+1 気になる]") {
+			count++
+		}
+	}
+	return count
 }
 
 // GetAttachmentContent fetches a Redmine attachment binary for inline image rendering.
@@ -460,7 +560,7 @@ func (c *Client) doJSON(ctx context.Context, method, endpoint string, body inter
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("redmine returned status %d", resp.StatusCode)
+		return &httpStatusError{StatusCode: resp.StatusCode}
 	}
 
 	if out != nil && len(raw) > 0 {
