@@ -41,7 +41,7 @@ jobs:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: '0'
-        run: go build -trimpath -ldflags "-s -w" -o redmine-tech-radar-windows-amd64.exe ./cmd/server
+        run: go build -trimpath -ldflags "-s -w -X main.Version=${{ github.ref_name }}" -o redmine-tech-radar-windows-amd64.exe ./cmd/server
 
       - name: Package Release Archive
         run: |
@@ -51,6 +51,7 @@ jobs:
           cp README.md LICENSE release_pkg/
           cp -r docs/* release_pkg/docs/
           (cd release_pkg && zip -r ../redmine-tech-radar-windows-amd64.zip .)
+          sha256sum redmine-tech-radar-windows-amd64.exe redmine-tech-radar-windows-amd64.zip > SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -59,3 +60,4 @@ jobs:
           files: |
             redmine-tech-radar-windows-amd64.exe
             redmine-tech-radar-windows-amd64.zip
+            SHA256SUMS.txt

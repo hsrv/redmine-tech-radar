@@ -20,7 +20,11 @@ import (
 	"github.com/hsrv/redmine-tech-radar/internal/server"
 )
 
+// Version is injected at build time via -ldflags "-X main.Version=vX.Y.Z".
+var Version = "dev"
+
 func main() {
+	showVersion := flag.Bool("version", false, "Print version and exit")
 	configPath := flag.String("config", "", "Path to YAML configuration file")
 	demoMode := flag.Bool("demo", false, "Run with built-in sample data without connecting to Redmine")
 	listenAddr := flag.String("listen", "", "Override server listen address (e.g. 127.0.0.1:8080)")
@@ -32,6 +36,11 @@ func main() {
 	projectFlag := flag.String("project", "", "Redmine project identifier for -discover-redmine (or REDMINE_PROJECT_ID env)")
 	outFile := flag.String("out", "", "Output file path for -discover-redmine (prints to stdout if empty)")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("redmine-tech-radar %s\n", Version)
+		return
+	}
 
 	if *discoverRedmine {
 		runDiscoverRedmine(*demoMode, *redmineURLFlag, *projectFlag, *outFile)
@@ -79,6 +88,7 @@ func main() {
 	}
 
 	srv := server.New(cfg, provider, webFS)
+	srv.SetVersion(Version)
 	go func() {
 		warmCtx, warmCancel := context.WithTimeout(context.Background(), time.Duration(cfg.Redmine.TimeoutSeconds)*time.Second)
 		defer warmCancel()

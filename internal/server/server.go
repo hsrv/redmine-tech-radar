@@ -20,6 +20,7 @@ type Server struct {
 	createLimiter *FixedWindowLimiter
 	staticFS      fs.FS
 	mux           *http.ServeMux
+	version       string
 }
 
 func New(cfg *config.Config, provider redmine.Provider, staticFS fs.FS) *Server {
@@ -30,9 +31,17 @@ func New(cfg *config.Config, provider redmine.Provider, staticFS fs.FS) *Server 
 		createLimiter: NewFixedWindowLimiter(cfg.Redmine.CreateRateLimitPerMin, time.Minute),
 		staticFS:      staticFS,
 		mux:           http.NewServeMux(),
+		version:       "dev",
 	}
 	s.registerRoutes()
 	return s
+}
+
+// SetVersion sets the build version reported by /api/health.
+func (s *Server) SetVersion(v string) {
+	if trimmed := strings.TrimSpace(v); trimmed != "" {
+		s.version = trimmed
+	}
 }
 
 func (s *Server) registerRoutes() {
