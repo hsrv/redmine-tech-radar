@@ -41,14 +41,23 @@ Redmineで管理しているITトレンド・技術調査チケットを、社�
 
 ## 利用前提・準備するもの
 
+### 必須
 | 項目 | 要件・準備するもの |
 | --- | --- |
 | **Redmine バージョン** | **Redmine 4.x / 5.x / 6.x**（標準の REST API のみ使用。プラグイン不要） |
 | **Redmine 側の設定** | 管理画面 → 設定 → API で **「REST による Web サービスを有効にする」** を ON にすること |
-| **Redmine アカウント** | 対象プロジェクトへの閲覧権限（画面起票・投票を使う場合は追加・編集権限）を持つ専用 Bot アカウントと API キー |
-| **公開サーバー** | Windows 64bit（Windows Server / Windows 10・11）。配布バイナリ（`.exe`）を使う場合、**Go / Node.js / Docker 等のランタイムは不要** |
+| **Redmine アカウント / API キー** | 対象プロジェクトの閲覧権限を持つアカウントと API キー（個人アカウントでも動作しますが、最小権限の専用 Bot アカウントを推奨） |
+| **公開サーバー** | Windows 64bit（Windows Server / Windows 10・11）。リリース版バイナリ（`.exe`）を使う場合、**Go / Node.js / Docker 等のランタイムは不要** |
 | **利用者ブラウザ** | モダンブラウザ（Edge / Chrome / Firefox / Safari 最新版） |
-| **ソースからビルドする場合のみ** | Go 1.24 以上、Node.js 20 以上 |
+
+### 任意（利用する機能に応じて準備）
+| 用途 | 準備するもの |
+| --- | --- |
+| 画面からの調査リクエスト起票・投票 | 上記 Redmine アカウントへの「チケットの追加」「チケットの編集」権限 |
+| 社内 Windows 認証・HTTPS 公開 | IIS（URL Rewrite / Application Request Routing モジュール） |
+| Microsoft Teams 週次ダイジェスト通知 | Teams Workflows の Webhook URL |
+| 投稿用 Copilot / Agent Skill の利用 | 利用メンバー個人の `REDMINE_API_KEY`（検索用 Skill は不要） |
+| ソースコードからの自前ビルド | Go 1.24 以上、Node.js 20 以上 |
 
 ---
 
