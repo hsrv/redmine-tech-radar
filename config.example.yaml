@@ -69,6 +69,8 @@ mapping:
       redmine_value: "Techniques & AI"
 
   ring_field_id: 11
+  # Optional label override for Teams digest (auto-detected from Redmine custom field name if empty)
+  ring_field_name: ""
   # Optional custom field IDs (set 0 to disable)
   tags_field_id: 0       # Comma-separated string or multi-select list
   votes_field_id: 0      # Integer field for "+1 気になる" votes (if 0, appends a journal note)

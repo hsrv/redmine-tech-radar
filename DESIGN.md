@@ -13,15 +13,18 @@ redmine-tech-radar/
 │   ├── model/
 │   │   └── radar.go             # ドメインモデル（RadarData, TechItem, Journal 等）
 │   ├── redmine/
-│   │   ├── client.go            # Redmine REST API クライアント（SSRF防止・タイムアウト制御）
-│   │   ├── mapper.go            # Redmine Issue <-> TechItem マッピング
+│   │   ├── client.go            # Redmine REST API クライアント（SSRF防止・排他制御・メモ化）
+│   │   ├── mapper.go            # Redmine Issue <-> TechItem マッピング・履歴からの移動自動判定
+│   │   ├── discover.go          # Redmine メタ情報取得・config.yaml 自動生成
 │   │   └── demo.go              # デモモード用モックデータ（Redmine接続なしで試用可能）
 │   ├── cache/
-│   │   └── cache.go             # スレッドセーフなインメモリTTLキャッシュ
+│   │   └── cache.go             # スレッドセーフなインメモリTTLキャッシュ（singleflight・世代管理）
+│   ├── digest/
+│   │   └── digest.go            # Microsoft Teams Adaptive Card 週次ダイジェスト生成・送信
 │   └── server/
-│       ├── server.go            # HTTPルーター・セキュリティヘッダー・静的ファイル配信
-│       ├── handlers.go          # APIハンドラー（一覧・詳細・起票・手動更新・ヘルスチェック）
-│       └── ratelimit.go         # 起票API向け簡易レートリミッター
+│       ├── server.go            # HTTPルーター・セキュリティヘッダー・ウォームアップ・静的配信
+│       ├── handlers.go          # APIハンドラー（一覧・詳細・画像プロキシ・起票・投票・更新）
+│       └── ratelimit.go         # 起票・投票API向け簡易レートリミッター
 ├── web/                         # フロントエンド（TypeScript + Vite）
 │   ├── index.html
 │   ├── package.json
@@ -31,12 +34,16 @@ redmine-tech-radar/
 │       ├── main.ts              # アプリ初期化・状態管理
 │       ├── api.ts               # バックエンドAPIクライアント
 │       ├── types.ts             # 型定義
+│       ├── i18n.ts              # 日本語 / 英語 多言語定義
+│       ├── themes.ts            # レーダー配色テーマ定義
+│       ├── export.ts            # SVG / PNG / Markdown / CSV / Copilot Skill ZIP 生成
 │       ├── radarSvg.ts          # 依存ゼロの自前SVGテクノロジーレーダー描画
-│       ├── markdown.ts          # 軽量Markdown→安全HTMLレンダラー（XSSサニタイズ内蔵）
-│       └── style.css            # スタイルシート（外部CDN非依存）
+│       ├── markdown.ts          # Markdown / Textile→安全HTMLレンダラー（XSSサニタイズ内蔵）
+│       └── style.css            # スタイルシート（ライト / ダーク対応・外部CDN非依存）
 ├── web_embed.go                 # go:embed web/dist による静的アセット埋め込み
 ├── config.example.yaml          # 設定ファイルのサンプル
 ├── docs/
+│   ├── redmine-setup-guide.md   # Redmine プロジェクト作成・セットアップ例
 │   └── windows-iis-deploy.md    # Windowsサービス化・IISリバースプロキシ手順
 ├── go.mod
 ├── Makefile / build.ps1         # ビルドスクリプト（単一 .exe 生成）
@@ -130,10 +137,14 @@ mapping:
 
 | メソッド | パス | 概要 |
 | --- | --- | --- |
-| `GET` | `/api/health` | ヘルスチェック（`{ "status": "ok", "demoMode": false }`） |
-| `GET` | `/api/radar` | レーダー描画用の全設定（象限・リング・調査状況定義・`allowCreate`）と技術アイテム一覧を返却（キャッシュ利用） |
-| `GET` | `/api/items/{id}` | 指定チケットの詳細（本文・コメント/ジャーナル・Redmine元URL）を取得 |
+| `GET` | `/api/health` | ヘルスチェック（`{ "status": "ok", "version": "v0.3.0", "demoMode": false }`） |
+| `GET` | `/api/meta` | レーダーの基本メタ情報（タイトル・象限・リング・ステータス・テキスト書式）を返却 |
+| `GET` | `/api/icon` | `server.icon` にローカル画像が設定されている場合の画像配信 |
+| `GET` | `/api/radar` | レーダー描画用の全設定と技術アイテム一覧を返却（singleflight 付きキャッシュ利用） |
+| `GET` | `/api/items/{id}` | 指定チケットの詳細（本文・添付資料・関連チケット・コメント/ジャーナル・Redmine元URL）を取得 |
+| `GET` | `/api/attachments/{id}` | Redmine チケット添付画像（PNG/JPEG/GIF/WebP）のインライン表示用プロキシ |
 | `POST` | `/api/items` | 新規調査リクエスト起票（`allow_create: true` 時のみ有効）。起票後キャッシュを即時無効化 |
+| `POST` | `/api/items/{id}/vote` | 「+1 気になる」投票（`allow_vote: true` 時のみ有効・排他制御＋`lock_version` リトライ対応） |
 | `POST` | `/api/refresh` | インメモリキャッシュを手動クリアし、次回リクエストでRedmineから最新情報を再取得 |
 
 ### `POST /api/items` リクエスト仕様

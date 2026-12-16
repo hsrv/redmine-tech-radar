@@ -16,25 +16,39 @@ Redmineで管理しているITトレンド・技術調査チケットを、社�
    - **象限（Quadrant）**: 技術カテゴリ（設定ファイルで自由に定義可能）。**象限名をクリックすると1象限を拡大表示**でき、技術が増えても重なりなく閲覧できます。
    - **プロット形状・色**: 調査状況（`調査済み`：丸 / `調査中`：ダイヤ / `未調査`：破線白抜き丸）＋移動インジケータ（`▲`昇格 / `▼`降格 / `●`新着）を一目で判別
    - **色味カスタマイズ＆ダークモード**: アプリ全体のライト／ダークモード切替（OS設定自動連動）、5種のレーダー配色プリセット、画面上の **「配色調整」カラーピッカー**（`config.yaml` 用YAMLコピー対応）を内蔵
-   - **多言語対応（日本語 / 英語）**: ブラウザ言語自動判定＋ヘッダーの `JA / EN` ボタンで即座にUIとエクスポート出力を切り替え可能
+   - **多言語対応（日本語 / 英語）**: ブラウザ言語自動判定＋右上の **「設定 ▾」** メニューから即座にUIとエクスポート出力を切り替え可能
    - **エクスポート**: タイトル・出力日・凡例入りの **SVG / 高精細PNG** 画像保存、フィルタ中の一覧を **Markdown表コピー / Excel対応BOM付きCSV** で出力可能
+   - **ブランディング・アーカイブ**: `server.nickname`（短縮タイトル）・`server.icon`（絵文字 / ローカル画像 / URL）設定、および `archived` ステータスによる過去技術のアーカイブ管理（通常非表示・検索時およびチェックON時のみ表示）に対応
 2. **進捗サマリー＆インクリメンタル検索・タグ絞り込み**
    - 調査済み率のプログレスバーと直近更新件数を表示
    - キーワード検索、調査状況・象限・リング・横断タグ（`#タグ`）での絞り込み、更新日順／投票数順ソートに対応
    - **URL共有（ディープリンク）**: 選択中の技術や検索条件をURLに反映し、詳細パネルの「URLコピー」からチャット等へ即共有可能
 3. **調査結果・添付資料・関連チケットの詳細閲覧（Markdown / Textile 両対応）＆「気になる (+1)」投票**
-   - Redmineチケット本文（**Markdown / Textile 自動判別**または設定固定・XSSサニタイズ済み）、**添付ファイル（調査資料・PDF・図表）**、**関連チケット（`relations`：レーダー内技術はそのまま詳細遷移、外部チケットはRedmineリンク）**、調査コメント（ジャーナル）を閲覧可能
+   - Redmineチケット本文（**Markdown / Textile 自動判別**または設定固定・XSSサニタイズ済み）、**添付画像の本文インライン表示**、**添付ファイル（調査資料・PDF・図表）**、**関連チケット（`relations`：レーダー内技術はそのまま詳細遷移、外部チケットはRedmineリンク）**、調査コメント（ジャーナル）を閲覧可能
    - 未調査・関心のある技術に「+1 気になる」投票して調査の優先度付けに活用可能（`allow_vote` で無効化可）
 4. **重複チェック付き「調査リクエスト」起票（IIS認証ユーザー自動反映対応）**
    - 検索して未登録の技術があれば、画面から新規チケットを起票可能
    - 入力中に既存技術との類似・重複候補をリアルタイム提示して二重起票を防止
    - IISリバースプロキシの認証ヘッダー連携（信頼プロキシIP限定）でリクエスト者名を自動入力可能
 5. **運用・導入・通知・AI入力補助 Skill サポート**
-   - **GitHub Copilot / Agent Skill 配布（検索用・投稿用2種）**：画面の「メニュー ▾」から、① **検索用 Skill**（`redmine-tech-radar-search.zip`）と ② **投稿用 Skill**（`redmine-tech-radar-submit.zip`）をフォルダ構造入り ZIP でワンクリックダウンロード可能。解凍して `.github/skills/` または `%USERPROFILE%\.copilot\skills\` へ置くだけで GitHub Copilot の Agent Skill としてそのまま動作します。
+   - **GitHub Copilot / Agent Skill 配布（検索用・投稿用2種）**：画面右上の **「設定 ▾」** メニューから、① **検索用 Skill**（`redmine-tech-radar-search.zip`）と ② **投稿用 Skill**（`redmine-tech-radar-submit.zip`）をフォルダ構造入り ZIP でワンクリックダウンロード可能。解凍して `.github/skills/` または `%USERPROFILE%\.copilot\skills\` へ置くだけで GitHub Copilot の Agent Skill としてそのまま動作します。
    - **`config.yaml` 自動生成コマンド**：`.\redmine-tech-radar.exe -discover-redmine -redmine-url https://redmine.example.local -project tech-trends -out config.yaml`
-   - 設定診断コマンド：`.\redmine-tech-radar.exe -config .\config.yaml -check-config`
+   - 設定診断・バージョン確認コマンド：`.\redmine-tech-radar.exe -config .\config.yaml -check-config` / `-version`
    - **週次ダイジェスト通知 CLI（Microsoft Teams Adaptive Card）**：`.\redmine-tech-radar.exe -config .\config.yaml -notify-digest`（`-dry-run` で送信前プレビュー可）
-   - GitHub Actions による自動テスト＆タグ（`v*`）プッシュ時の Windows `.exe` / ZIP 自動リリース
+   - GitHub Actions による自動テスト＆タグ（`v*`）プッシュ時の Windows `.exe` / ZIP / `SHA256SUMS.txt` 自動リリース
+
+---
+
+## 利用前提・準備するもの
+
+| 項目 | 要件・準備するもの |
+| --- | --- |
+| **Redmine バージョン** | **Redmine 4.x / 5.x / 6.x**（標準の REST API のみ使用。プラグイン不要） |
+| **Redmine 側の設定** | 管理画面 → 設定 → API で **「REST による Web サービスを有効にする」** を ON にすること |
+| **Redmine アカウント** | 対象プロジェクトへの閲覧権限（画面起票・投票を使う場合は追加・編集権限）を持つ専用 Bot アカウントと API キー |
+| **公開サーバー** | Windows 64bit（Windows Server / Windows 10・11）。配布バイナリ（`.exe`）を使う場合、**Go / Node.js / Docker 等のランタイムは不要** |
+| **利用者ブラウザ** | モダンブラウザ（Edge / Chrome / Firefox / Safari 最新版） |
+| **ソースからビルドする場合のみ** | Go 1.24 以上、Node.js 20 以上 |
 
 ---
 
@@ -42,6 +56,15 @@ Redmineで管理しているITトレンド・技術調査チケットを、社�
 
 Redmineサーバーを用意せずに、組み込みサンプルデータで動作を確認できます。
 
+### リリース版バイナリを使う場合（ビルド不要）
+1. [GitHub Releases](https://github.com/hsrv/redmine-tech-radar/releases) から `redmine-tech-radar-windows-amd64.zip` をダウンロードして展開します。
+2. PowerShell で起動します：
+
+```powershell
+.\redmine-tech-radar.exe -demo
+```
+
+### ソースからビルドする場合
 ```powershell
 # 1. ビルド（Node.js + Go が必要）
 .\build.ps1
