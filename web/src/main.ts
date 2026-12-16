@@ -1416,7 +1416,7 @@ function renderContent(): void {
         <div class="item-row-top">
           <span class="item-name">${escapeHtml(item.name)}</span>
           <span class="row-badges">
-            ${item.votes > 0 ? `<span class="vote-pill" title="${escapeHtml(t.tooltipVotes(item.votes))}">+${item.votes}</span>` : ''}
+            ${item.votes > 0 ? `<span class="vote-pill" title="${escapeHtml(t.tooltipVotes(item.votes))}">👀 ${item.votes}</span>` : ''}
             ${item.archived ? `<span class="badge-archived">${escapeHtml(t.archivedBadge)}</span>` : `<span class="ring-pill">${escapeHtml(ringName(item.ringId))}</span>`}
           </span>
         </div>

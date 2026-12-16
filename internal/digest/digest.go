@@ -169,7 +169,7 @@ func BuildTeamsAdaptiveCard(cfg *config.Config, s Summary) map[string]interface{
 		s.TopVotedUninvestigated,
 		"未調査の技術はありません",
 		func(it model.TechItem) string {
-			return fmt.Sprintf("%s（気になる **+%d票**）", formatLink(it), it.Votes)
+			return fmt.Sprintf("%s（👀 **%d票**）", formatLink(it), it.Votes)
 		},
 	)
 
@@ -243,7 +243,7 @@ func BuildTeamsAdaptiveCard(cfg *config.Config, s Summary) map[string]interface{
 	}
 
 	appendSection(
-		fmt.Sprintf("未調査で「気になる (+1)」票が多い技術 トップ%d", cfg.Digest.TopVotesLimit),
+		fmt.Sprintf("未調査で注目（👀）が多い技術 トップ%d", cfg.Digest.TopVotesLimit),
 		topVotedText,
 	)
 
