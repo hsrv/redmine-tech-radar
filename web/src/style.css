@@ -137,6 +137,11 @@ textarea:focus-visible,
   flex-shrink: 0;
 }
 
+:root[data-ui-theme='dark'] .demo-badge {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
 .header-progress {
   display: inline-flex;
   align-items: center;
@@ -245,6 +250,7 @@ textarea:focus-visible,
   right: 0;
   top: calc(100% + 8px);
   width: 276px;
+  max-width: calc(100vw - 24px);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -484,9 +490,16 @@ textarea:focus-visible,
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 600px;
+  min-height: 260px;
+  max-height: calc(100vh - 280px);
   overflow-y: auto;
   padding-right: 4px;
+}
+
+@media (max-width: 1024px) {
+  .item-list {
+    max-height: 480px;
+  }
 }
 
 .item-row {
@@ -577,6 +590,23 @@ textarea:focus-visible,
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.row-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.vote-pill {
+  background: var(--primary-soft);
+  color: var(--primary);
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 /* Hero Radar Stage (One Soft Rounded Canvas) */
@@ -735,6 +765,11 @@ textarea:focus-visible,
   border-radius: 999px;
 }
 
+:root[data-ui-theme='dark'] .badge-updated {
+  background: rgba(168, 85, 247, 0.22);
+  color: #d8b4fe;
+}
+
 .badge-up {
   color: var(--investigated);
   font-weight: 700;
@@ -879,6 +914,17 @@ textarea:focus-visible,
   overflow: hidden;
 }
 
+@media (max-width: 640px) {
+  .drawer-backdrop {
+    padding: 0;
+  }
+
+  .drawer {
+    border-radius: 0;
+    border: none;
+  }
+}
+
 .drawer-header {
   padding: 18px 22px;
   border-bottom: 1px solid var(--border);
@@ -960,8 +1006,21 @@ textarea:focus-visible,
   padding: 0;
 }
 
+.md-content a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-word;
+}
+
+.md-content a:hover {
+  color: var(--primary-hover);
+}
+
 .md-table {
+  display: block;
   width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
   margin: 10px 0 14px;
   font-size: 0.84rem;
@@ -1102,10 +1161,13 @@ textarea:focus-visible,
 
 .modal {
   width: min(520px, 100%);
+  max-height: calc(100vh - 32px);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 20px;
   box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
@@ -1115,6 +1177,7 @@ textarea:focus-visible,
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .modal-body {
@@ -1122,6 +1185,7 @@ textarea:focus-visible,
   display: flex;
   flex-direction: column;
   gap: 14px;
+  overflow-y: auto;
 }
 
 .form-field label {
@@ -1178,6 +1242,21 @@ textarea:focus-visible,
   align-items: center;
 }
 
+:root[data-ui-theme='dark'] .dup-warning {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+:root[data-ui-theme='dark'] .dup-warning strong {
+  color: #fcd34d;
+}
+
+:root[data-ui-theme='dark'] .dup-link {
+  background: var(--surface-subtle);
+  color: var(--text);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
 .error-banner {
   background: #fef2f2;
   border: 1px solid #fecaca;
@@ -1185,6 +1264,12 @@ textarea:focus-visible,
   padding: 10px 14px;
   border-radius: 12px;
   font-size: 0.84rem;
+}
+
+:root[data-ui-theme='dark'] .error-banner {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fca5a5;
 }
 
 .toast {
