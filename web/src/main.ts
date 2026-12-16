@@ -143,6 +143,7 @@ document.documentElement.lang = state.lang;
 
 const appRoot = document.getElementById('app')!;
 let toastTimer: number | null = null;
+let detailRequestSeq = 0;
 
 function msg(): Messages {
   return getMessages(state.lang);
@@ -676,6 +677,10 @@ function bindEvents(): void {
   const chkArchived = document.getElementById('chk-show-archived') as HTMLInputElement;
   chkArchived.addEventListener('change', () => {
     state.showArchived = chkArchived.checked;
+    if (state.tagFilter !== 'all' && !getAllTags().includes(state.tagFilter)) {
+      state.tagFilter = 'all';
+      syncUrlParams();
+    }
     renderContent();
   });
 
@@ -768,13 +773,18 @@ function bindEvents(): void {
   });
 
   document.getElementById('btn-refresh')!.addEventListener('click', async () => {
+    if (state.loading) return;
     setMenuOpen(false);
+    const btn = document.getElementById('btn-refresh') as HTMLButtonElement;
+    btn.disabled = true;
     try {
       await refreshRadarCache();
       await loadRadarData();
     } catch (e) {
       state.error = e instanceof Error ? e.message : 'Refresh failed';
       renderContent();
+    } finally {
+      btn.disabled = false;
     }
   });
 
@@ -958,6 +968,7 @@ async function handleVote(item: TechItem): Promise<void> {
 async function selectItem(item: TechItem): Promise<void> {
   showTooltip(null);
   setMenuOpen(false);
+  const reqSeq = ++detailRequestSeq;
   state.selectedId = item.id;
   state.selectedDetail = null;
   state.detailLoading = true;
@@ -966,8 +977,11 @@ async function selectItem(item: TechItem): Promise<void> {
   renderDrawer();
 
   try {
-    state.selectedDetail = await fetchItemDetail(item.id);
+    const detail = await fetchItemDetail(item.id);
+    if (reqSeq !== detailRequestSeq || state.selectedId !== item.id) return;
+    state.selectedDetail = detail;
   } catch {
+    if (reqSeq !== detailRequestSeq || state.selectedId !== item.id) return;
     state.selectedDetail = {
       ...item,
       description: item.summary,
@@ -976,14 +990,17 @@ async function selectItem(item: TechItem): Promise<void> {
       relations: [],
     };
   } finally {
+    if (reqSeq !== detailRequestSeq || state.selectedId !== item.id) return;
     state.detailLoading = false;
     renderDrawer();
   }
 }
 
 function closeDrawer(): void {
+  detailRequestSeq++;
   state.selectedId = null;
   state.selectedDetail = null;
+  state.detailLoading = false;
   syncUrlParams();
   renderContent();
   renderDrawer();
@@ -1162,9 +1179,20 @@ function showTooltip(item: TechItem | null, event?: MouseEvent): void {
     <div class="tooltip-title">${escapeHtml(item.name)}</div>
     <div class="tooltip-sub">${escapeHtml(ringName(item.ringId))} · ${escapeHtml(statusLabel(item.investigationStatus))}${escapeHtml(moveStr)}${escapeHtml(voteStr)}</div>
   `;
-  tip.style.left = `${event.clientX + 14}px`;
-  tip.style.top = `${event.clientY + 14}px`;
   tip.classList.add('is-visible');
+  const tipW = tip.offsetWidth || 220;
+  const tipH = tip.offsetHeight || 56;
+  const margin = 12;
+  let left = event.clientX + 14;
+  let top = event.clientY + 14;
+  if (left + tipW > window.innerWidth - margin) {
+    left = Math.max(margin, event.clientX - tipW - 14);
+  }
+  if (top + tipH > window.innerHeight - margin) {
+    top = Math.max(margin, event.clientY - tipH - 14);
+  }
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
 }
 
 function renderHeaderProgress(): void {
@@ -1244,6 +1272,10 @@ function renderFilters(): void {
       .join('');
 
   const allTags = getAllTags();
+  if (state.tagFilter !== 'all' && !allTags.includes(state.tagFilter)) {
+    state.tagFilter = 'all';
+    syncUrlParams();
+  }
   const tagSelect = document.getElementById('tag-filter') as HTMLSelectElement;
   tagSelect.innerHTML =
     `<option value="all">${escapeHtml(t.allTags(allTags.length))}</option>` +
@@ -1257,12 +1289,23 @@ function renderContent(): void {
   const errBanner = document.getElementById('global-error')!;
   if (state.error) {
     errBanner.style.display = 'block';
-    errBanner.innerHTML = `<div class="error-banner">${escapeHtml(state.error)}</div>`;
+    errBanner.innerHTML = `<div class="error-banner" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span>${escapeHtml(state.error)}</span><button type="button" class="btn btn-sm" id="btn-dismiss-error" aria-label="${escapeHtml(t.close)}">✕</button></div>`;
+    document.getElementById('btn-dismiss-error')?.addEventListener('click', () => {
+      state.error = null;
+      renderContent();
+    });
   } else {
     errBanner.style.display = 'none';
+    errBanner.innerHTML = '';
   }
 
-  if (!state.data) return;
+  if (!state.data) {
+    if (state.loading) {
+      document.getElementById('radar-canvas')!.innerHTML = `<div class="empty-box" style="margin:auto"><p class="muted">${escapeHtml(t.loadingDetail)}</p></div>`;
+      document.getElementById('item-list')!.innerHTML = `<div class="empty-box"><p class="muted">${escapeHtml(t.loadingDetail)}</p></div>`;
+    }
+    return;
+  }
 
   const displayTitle = state.data.nickname || state.data.title;
   document.title = displayTitle;
@@ -1510,7 +1553,39 @@ function renderColorPicker(theme: RadarTheme): void {
       } else {
         (state.liveThemeOverride as unknown as Record<string, string>)[k] = val;
       }
-      renderContent();
+      // Update YAML preview, legend dots, and radar SVG in-place without rebuilding
+      // the color picker DOM (so dragging the OS color picker does not lose focus).
+      const activeTheme = getActiveTheme();
+      const yamlEl = panel.querySelector<HTMLTextAreaElement>('.yaml-preview');
+      if (yamlEl) yamlEl.value = buildRadarColorsYaml(activeTheme);
+      const dotInv = document.getElementById('legend-dot-investigated');
+      if (dotInv) dotInv.style.background = activeTheme.investigatedFill;
+      const dotIng = document.getElementById('legend-dot-investigating');
+      if (dotIng) dotIng.style.background = activeTheme.investigatingFill;
+      const dotUn = document.getElementById('legend-dot-uninvestigated');
+      if (dotUn) {
+        dotUn.style.background = activeTheme.uninvestigatedFill;
+        dotUn.style.borderColor = activeTheme.uninvestigatedStroke;
+      }
+      if (state.data) {
+        const activeItems = getActiveItems();
+        const matchedIds = new Set(getFilteredItems().map((i) => i.id));
+        renderRadarSvg(document.getElementById('radar-canvas')!, {
+          quadrants: state.data.quadrants,
+          rings: state.data.rings,
+          allItems: activeItems,
+          matchedIds,
+          selectedId: state.selectedId,
+          zoomedQuadrantId: state.zoomedQuadrantId,
+          theme: activeTheme,
+          onSelect: (item) => void selectItem(item),
+          onHover: showTooltip,
+          onToggleZoom: (qid) => {
+            state.zoomedQuadrantId = qid;
+            renderContent();
+          },
+        });
+      }
     });
   });
 
@@ -1537,6 +1612,7 @@ function renderColorPicker(theme: RadarTheme): void {
 async function loadRadarData(openInitialItem = false): Promise<void> {
   state.loading = true;
   state.error = null;
+  if (!state.data) renderContent();
   try {
     state.data = await fetchRadar();
     applyStaticTranslations();
