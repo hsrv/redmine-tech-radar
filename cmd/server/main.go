@@ -16,7 +16,9 @@ import (
 	radarapp "github.com/hsrv/redmine-tech-radar"
 	"github.com/hsrv/redmine-tech-radar/internal/config"
 	"github.com/hsrv/redmine-tech-radar/internal/digest"
+	"github.com/hsrv/redmine-tech-radar/internal/metrics"
 	"github.com/hsrv/redmine-tech-radar/internal/redmine"
+	"github.com/hsrv/redmine-tech-radar/internal/report"
 	"github.com/hsrv/redmine-tech-radar/internal/server"
 )
 
@@ -31,6 +33,9 @@ func main() {
 	checkConfig := flag.Bool("check-config", false, "Validate configuration and test Redmine connectivity, then exit")
 	notifyDigest := flag.Bool("notify-digest", false, "Send weekly digest notification to Microsoft Teams Webhook and exit")
 	dryRun := flag.Bool("dry-run", false, "Used with -notify-digest to print Teams Adaptive Card JSON without sending")
+	monthlyReport := flag.Bool("monthly-report", false, "Print monthly Redmine + access trend report and exit")
+	reportMonths := flag.Int("months", 6, "Number of months to include in -monthly-report (1-36)")
+	reportFormat := flag.String("format", "md", "Output format for -monthly-report: md or csv")
 	discoverRedmine := flag.Bool("discover-redmine", false, "Inspect Redmine metadata and generate a config.yaml template")
 	redmineURLFlag := flag.String("redmine-url", "", "Redmine base URL for -discover-redmine (or REDMINE_BASE_URL env)")
 	projectFlag := flag.String("project", "", "Redmine project identifier for -discover-redmine (or REDMINE_PROJECT_ID env)")
@@ -73,6 +78,11 @@ func main() {
 
 	if *notifyDigest {
 		runNotifyDigest(cfg, provider, *dryRun)
+		return
+	}
+
+	if *monthlyReport {
+		runMonthlyReport(cfg, provider, *reportMonths, *reportFormat)
 		return
 	}
 
@@ -120,6 +130,40 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = httpServer.Shutdown(ctx)
+	_ = srv.FlushMetrics()
+}
+
+func runMonthlyReport(cfg *config.Config, provider redmine.Provider, months int, format string) {
+	if months <= 0 {
+		months = 6
+	}
+	timeout := time.Duration(cfg.Redmine.TimeoutSeconds) * time.Second
+	if timeout < 30*time.Second {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	items, err := provider.ListItems(ctx)
+	if err != nil {
+		log.Fatalf("monthly-report: failed to fetch items: %v", err)
+	}
+
+	now := time.Now()
+	windowStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).AddDate(0, -(months - 1), 0)
+	details := report.CollectDetails(ctx, provider, items, windowStart)
+
+	store, err := metrics.Open(strings.TrimSpace(cfg.Server.MetricsFile))
+	if err != nil {
+		log.Printf("monthly-report: warning: failed to read metrics_file (%v), access columns will be 0", err)
+	}
+
+	rows := report.BuildMonthlyReport(details, store, now, months)
+	if strings.EqualFold(strings.TrimSpace(format), "csv") {
+		fmt.Print(report.FormatCSV(rows))
+		return
+	}
+	fmt.Print(report.FormatMarkdown(rows))
 }
 
 func runCheckConfig(cfg *config.Config) {

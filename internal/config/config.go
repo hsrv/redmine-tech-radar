@@ -37,6 +37,7 @@ type ServerConfig struct {
 	RecentDays        int                `yaml:"recent_days"`
 	TrustedUserHeader string             `yaml:"trusted_user_header"` // e.g. "X-Remote-User" (only trusted from trusted_proxies)
 	TrustedProxies    []string           `yaml:"trusted_proxies"`
+	MetricsFile       string             `yaml:"metrics_file"` // optional path to persist monthly access & user-skew stats (e.g. "./radar-metrics.json")
 	RadarColors       *model.RadarColors `yaml:"radar_colors"`
 }
 

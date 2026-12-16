@@ -9,6 +9,7 @@ import (
 
 	"github.com/hsrv/redmine-tech-radar/internal/cache"
 	"github.com/hsrv/redmine-tech-radar/internal/config"
+	"github.com/hsrv/redmine-tech-radar/internal/metrics"
 	"github.com/hsrv/redmine-tech-radar/internal/model"
 	"github.com/hsrv/redmine-tech-radar/internal/redmine"
 )
@@ -18,23 +19,31 @@ type Server struct {
 	provider      redmine.Provider
 	radarCache    *cache.TTLCache[model.RadarPayload]
 	createLimiter *FixedWindowLimiter
+	metricsStore  *metrics.Store
 	staticFS      fs.FS
 	mux           *http.ServeMux
 	version       string
 }
 
 func New(cfg *config.Config, provider redmine.Provider, staticFS fs.FS) *Server {
+	ms, _ := metrics.Open(strings.TrimSpace(cfg.Server.MetricsFile))
 	s := &Server{
 		cfg:           cfg,
 		provider:      provider,
 		radarCache:    cache.New[model.RadarPayload](time.Duration(cfg.Redmine.CacheTTLSeconds) * time.Second),
 		createLimiter: NewFixedWindowLimiter(cfg.Redmine.CreateRateLimitPerMin, time.Minute),
+		metricsStore:  ms,
 		staticFS:      staticFS,
 		mux:           http.NewServeMux(),
 		version:       "dev",
 	}
 	s.registerRoutes()
 	return s
+}
+
+// FlushMetrics persists buffered access metrics to disk.
+func (s *Server) FlushMetrics() error {
+	return s.metricsStore.Flush()
 }
 
 // SetVersion sets the build version reported by /api/health.

@@ -18,6 +18,8 @@ server:
   # Optional IIS reverse proxy auth header (only trusted from trusted_proxies)
   # trusted_user_header: "X-Remote-User"
   trusted_proxies: ["127.0.0.1", "::1"]
+  # Optional JSON file to persist monthly access counts & user concentration (used by -monthly-report)
+  metrics_file: "./radar-metrics.json"
   # Optional custom hex colors (#RGB or #RRGGBB). Uncomment to override preset colors.
   # radar_colors:
   #   ring_backgrounds: ["#dbeafe", "#e2e8f0", "#f1f5f9", "#f8fafc"]

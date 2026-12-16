@@ -119,6 +119,7 @@ func (s *Server) handleGetRadar(w http.ResponseWriter, r *http.Request) {
 	}
 
 	payload.CurrentUser = currentUser
+	s.metricsStore.Record(time.Now(), "radar", s.extractRateLimitKey(r))
 	writeJSON(w, http.StatusOK, payload)
 }
 
@@ -155,6 +156,7 @@ func (s *Server) handleGetItemDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.metricsStore.Record(time.Now(), "detail", s.extractRateLimitKey(r))
 	writeJSON(w, http.StatusOK, detail)
 }
 
@@ -219,6 +221,7 @@ func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.radarCache.Invalidate()
+	s.metricsStore.Record(time.Now(), "create", clientKey)
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -264,6 +267,7 @@ func (s *Server) handleVoteItem(w http.ResponseWriter, r *http.Request) {
 	if !updated {
 		s.radarCache.Invalidate()
 	}
+	s.metricsStore.Record(time.Now(), "vote", clientKey)
 	writeJSON(w, http.StatusOK, model.VoteResponse{ID: id, Votes: votes})
 }
 
