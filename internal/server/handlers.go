@@ -91,6 +91,27 @@ func (s *Server) handleGetItemDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, detail)
 }
 
+func (s *Server) handleGetAttachmentImage(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "不正な添付ファイルIDです")
+		return
+	}
+
+	data, contentType, _, err := s.provider.GetAttachmentContent(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "画像を取得できませんでした")
+		return
+	}
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
 func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	if !s.cfg.Redmine.AllowCreate {
 		writeError(w, http.StatusForbidden, "このサーバーでは調査リクエスト起票は無効化されています")

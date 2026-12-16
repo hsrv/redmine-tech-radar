@@ -907,6 +907,36 @@ textarea:focus-visible,
   font-weight: 600;
 }
 
+.md-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  margin: 12px 0;
+  background: var(--surface-subtle);
+}
+
+.md-hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 16px 0;
+}
+
+.md-task {
+  list-style: none;
+  margin-left: -16px;
+}
+
+.md-chk {
+  color: var(--muted);
+  margin-right: 4px;
+}
+
+.md-chk.is-done {
+  color: var(--investigated);
+}
+
 .attachments-section,
 .journals-section {
   margin-top: 22px;

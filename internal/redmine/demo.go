@@ -1,8 +1,12 @@
 package redmine
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"strings"
 	"sync"
 	"time"
@@ -40,7 +44,7 @@ func NewDemoProvider(cfg *config.Config) *DemoProvider {
 				IsRecentlyUpdated:   true,
 				RedmineURL:          "https://redmine.example.local/issues/101",
 			},
-			Description: "## 調査概要\nWindows社内サーバー向けにランタイム不要の単一 `.exe` を配布する用途で評価。\n\n### メリット\n- 標準ライブラリのみでHTTPサーバーを構築可能\n- 外部依存が少なく脆弱性対応コストが低い\n- 後方互換性が高く長期運用に強い\n\n### 結論\n社内ツール・APIプロキシ開発の標準選択肢として **Adopt** 推奨。",
+			Description: "## 調査概要\nWindows社内サーバー向けにランタイム不要の単一 `.exe` を配布する用途で評価。\n\n### メリット\n- 標準ライブラリのみでHTTPサーバーを構築可能\n- 外部依存が少なく脆弱性対応コストが低い\n- 後方互換性が高く長期運用に強い\n\n### 構成図（埋め込み画像サンプル）\n![社内公開構成図](iis-reverse-proxy-arch.png)\n\n### 結論\n社内ツール・APIプロキシ開発の標準選択肢として **Adopt** 推奨。",
 			Author:      "佐藤",
 			AssignedTo:  "鈴木",
 			Journals: []model.Journal{
@@ -368,4 +372,36 @@ func (d *DemoProvider) VoteItem(_ context.Context, id int, _ string) (int, error
 	it.Votes++
 	d.items[id] = it
 	return it.Votes, nil
+}
+
+func (d *DemoProvider) GetAttachmentContent(_ context.Context, id int) ([]byte, string, string, error) {
+	if id != 502 {
+		return nil, "", "", fmt.Errorf("demo attachment %d not found or not an image", id)
+	}
+	// Generate a clean sample PNG diagram on the fly using Go standard library.
+	img := image.NewRGBA(image.Rect(0, 0, 420, 140))
+	bg := color.RGBA{R: 238, G: 245, B: 253, A: 255}
+	box := color.RGBA{R: 59, G: 130, B: 246, A: 255}
+	box2 := color.RGBA{R: 56, G: 168, B: 124, A: 255}
+	for y := 0; y < 140; y++ {
+		for x := 0; x < 420; x++ {
+			img.Set(x, y, bg)
+		}
+	}
+	drawRect := func(x0, y0, x1, y1 int, c color.RGBA) {
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				img.Set(x, y, c)
+			}
+		}
+	}
+	drawRect(24, 40, 140, 100, box)
+	drawRect(160, 68, 250, 72, color.RGBA{R: 100, G: 116, B: 139, A: 255})
+	drawRect(268, 40, 396, 100, box2)
+
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, "", "", err
+	}
+	return buf.Bytes(), "image/png", "iis-reverse-proxy-arch.png", nil
 }

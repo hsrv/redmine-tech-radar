@@ -23,6 +23,7 @@ type Provider interface {
 	GetItemDetail(ctx context.Context, id int) (*model.TechItemDetail, error)
 	CreateItem(ctx context.Context, req model.CreateItemRequest) (*model.TechItem, error)
 	VoteItem(ctx context.Context, id int, voter string) (int, error)
+	GetAttachmentContent(ctx context.Context, id int) (data []byte, contentType string, filename string, err error)
 }
 
 // Client communicates with a configured Redmine instance over REST API.
@@ -318,6 +319,81 @@ func (c *Client) VoteItem(ctx context.Context, id int, voter string) (int, error
 		return 0, fmt.Errorf("update vote on issue %d: %w", id, err)
 	}
 	return newVotes, nil
+}
+
+// GetAttachmentContent fetches a Redmine attachment binary for inline image rendering.
+// Only safe raster image types (png, jpeg, gif, webp) are allowed.
+func (c *Client) GetAttachmentContent(ctx context.Context, id int) ([]byte, string, string, error) {
+	if id <= 0 {
+		return nil, "", "", fmt.Errorf("invalid attachment id")
+	}
+	metaEndpoint := fmt.Sprintf("%s/attachments/%d.json", c.cfg.Redmine.BaseURL, id)
+	var metaResp struct {
+		Attachment struct {
+			ID          int    `json:"id"`
+			Filename    string `json:"filename"`
+			ContentType string `json:"content_type"`
+			ContentURL  string `json:"content_url"`
+		} `json:"attachment"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, metaEndpoint, nil, &metaResp); err != nil {
+		return nil, "", "", fmt.Errorf("fetch attachment metadata %d: %w", id, err)
+	}
+
+	ct := strings.ToLower(strings.TrimSpace(metaResp.Attachment.ContentType))
+	if !isAllowedImageContentType(ct, metaResp.Attachment.Filename) {
+		return nil, "", "", fmt.Errorf("attachment %d is not an allowed image type (%s)", id, ct)
+	}
+
+	// Build download URL strictly against configured Redmine BaseURL (SSRF prevention).
+	downloadURL := fmt.Sprintf("%s/attachments/download/%d/%s",
+		c.cfg.Redmine.BaseURL, id, url.PathEscape(metaResp.Attachment.Filename))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+	if err != nil {
+		return nil, "", "", err
+	}
+	req.Header.Set("X-Redmine-API-Key", c.cfg.Redmine.APIKey)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", "", fmt.Errorf("redmine returned status %d for attachment %d", resp.StatusCode, id)
+	}
+
+	const maxImageBytes = 10 << 20 // 10MB cap
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
+	if err != nil {
+		return nil, "", "", err
+	}
+	if len(data) > maxImageBytes {
+		return nil, "", "", fmt.Errorf("attachment %d exceeds 10MB limit", id)
+	}
+
+	detected := http.DetectContentType(data)
+	if !isAllowedImageContentType(detected, metaResp.Attachment.Filename) {
+		return nil, "", "", fmt.Errorf("attachment %d binary is not a safe image (%s)", id, detected)
+	}
+	return data, detected, metaResp.Attachment.Filename, nil
+}
+
+func isAllowedImageContentType(ct, filename string) bool {
+	switch ct {
+	case "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp":
+		return true
+	}
+	if ct == "" || ct == "application/octet-stream" {
+		lower := strings.ToLower(filename)
+		return strings.HasSuffix(lower, ".png") ||
+			strings.HasSuffix(lower, ".jpg") ||
+			strings.HasSuffix(lower, ".jpeg") ||
+			strings.HasSuffix(lower, ".gif") ||
+			strings.HasSuffix(lower, ".webp")
+	}
+	return false
 }
 
 func (c *Client) doJSON(ctx context.Context, method, endpoint string, body interface{}, out interface{}) error {

@@ -987,7 +987,7 @@ function renderDrawer(): void {
                   <strong>${escapeHtml(j.author || t.unknownAuthor)}</strong>
                   <span>${escapeHtml(formatDate(j.createdOn))}</span>
                 </div>
-                <div class="md-content">${renderSafeMarkup(j.notes, format)}</div>
+                <div class="md-content">${renderSafeMarkup(j.notes, format, detail.attachments)}</div>
               </div>`
             )
             .join('')}
@@ -1061,7 +1061,7 @@ function renderDrawer(): void {
       ${detail?.assignedTo ? `<span class="ring-pill">${escapeHtml(t.assignee(detail.assignedTo))}</span>` : ''}
       ${tagsHtml}
     </div>
-    <div class="md-content">${renderSafeMarkup(detail?.description ?? item.summary, format)}</div>
+    <div class="md-content">${renderSafeMarkup(detail?.description ?? item.summary, format, detail?.attachments)}</div>
     ${attachmentsHtml}
     ${relationsHtml}
     ${journalsHtml}

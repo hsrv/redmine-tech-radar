@@ -39,6 +39,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/meta", s.handleGetMeta)
 	s.mux.HandleFunc("GET /api/radar", s.handleGetRadar)
 	s.mux.HandleFunc("GET /api/items/{id}", s.handleGetItemDetail)
+	s.mux.HandleFunc("GET /api/attachments/{id}", s.handleGetAttachmentImage)
 	s.mux.HandleFunc("POST /api/items", s.handleCreateItem)
 	s.mux.HandleFunc("POST /api/items/{id}/vote", s.handleVoteItem)
 	s.mux.HandleFunc("POST /api/refresh", s.handleRefresh)
@@ -79,7 +80,7 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }

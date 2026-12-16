@@ -156,4 +156,18 @@ func TestSkillAPIs(t *testing.T) {
 	if created.RingID != "trial" || created.InvestigationStatus != model.StatusInvestigated {
 		t.Fatalf("expected ring=trial and status=investigated, got ring=%s status=%s", created.RingID, created.InvestigationStatus)
 	}
+
+	// 3. GET /api/attachments/502 serves demo PNG inline
+	req = httptest.NewRequest(http.MethodGet, "/api/attachments/502", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for demo attachment image, got %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+		t.Fatalf("expected image/png, got %q", ct)
+	}
+	if rec.Body.Len() < 50 {
+		t.Fatalf("expected non-empty PNG body, got %d bytes", rec.Body.Len())
+	}
 }
