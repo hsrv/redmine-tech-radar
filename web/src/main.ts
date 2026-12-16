@@ -1245,13 +1245,9 @@ function renderContent(): void {
   document.getElementById('fetched-at')!.textContent = t.fetchedAt(new Date(state.data.fetchedAt).toLocaleTimeString(locale));
 
   const archRow = document.getElementById('archive-toggle-row')!;
-  if (archivedAll.length > 0) {
-    archRow.style.display = 'flex';
-    (document.getElementById('chk-show-archived') as HTMLInputElement).checked = state.showArchived;
-    document.getElementById('lbl-show-archived')!.textContent = t.showArchived(archivedAll.length);
-  } else {
-    archRow.style.display = 'none';
-  }
+  archRow.style.display = 'flex';
+  (document.getElementById('chk-show-archived') as HTMLInputElement).checked = state.showArchived;
+  document.getElementById('lbl-show-archived')!.textContent = t.showArchived(archivedAll.length);
 
   const listEl = document.getElementById('item-list')!;
   const renderRow = (item: TechItem) => `
