@@ -407,8 +407,17 @@ ${examplePayloadJson}
 作成されたチケット番号と Redmine URL（\`${redmineBaseUrl}/issues/<id>\`）をユーザーへ報告し、一時ファイルがあれば削除する。
 `;
 
-  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
-  triggerDownload(blob, 'SKILL.md');
+  const skillName = 'redmine-tech-radar-submit';
+  const installNote = buildCopilotInstallNote(
+    skillName,
+    displayName,
+    `事前準備: 環境変数 REDMINE_API_KEY にご自身の Redmine 個人 API キーを設定してください。\n  PowerShell: [Environment]::SetEnvironmentVariable("REDMINE_API_KEY", "<YOUR_API_KEY>", "User")`
+  );
+  const blob = buildZipBlob([
+    { name: `${skillName}/SKILL.md`, content },
+    { name: `${skillName}/INSTALL.txt`, content: installNote },
+  ]);
+  triggerDownload(blob, `${skillName}.zip`);
 }
 
 export function downloadSearchSkillMarkdown(data: RadarPayload): void {
@@ -480,6 +489,143 @@ ${ringsList}
 5. **未登録の場合**: 未登録である旨と、画面または投稿用 Skill（\`redmine-tech-radar-submit\`）から起票できることを案内する。
 `;
 
-  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
-  triggerDownload(blob, 'SKILL.md');
+  const skillName = 'redmine-tech-radar-search';
+  const installNote = buildCopilotInstallNote(
+    skillName,
+    displayName,
+    `接続先 URL (${baseUrl}) は SKILL.md に埋め込み済みです。別 URL へ切り替える場合は環境変数 TECH_RADAR_URL を設定してください。`
+  );
+  const blob = buildZipBlob([
+    { name: `${skillName}/SKILL.md`, content },
+    { name: `${skillName}/INSTALL.txt`, content: installNote },
+  ]);
+  triggerDownload(blob, `${skillName}.zip`);
+}
+
+function buildCopilotInstallNote(skillName: string, displayName: string, extraSetup: string): string {
+  return `${displayName} — GitHub Copilot Skill (${skillName}) 導入手順
+============================================================
+
+この ZIP を展開すると "${skillName}/SKILL.md" フォルダが作成されます。
+GitHub Copilot（VS Code / GitHub Copilot CLI / Coding Agent）で使うには、
+以下のいずれかのフォルダに "${skillName}" フォルダごと配置してください。
+
+1. 個人環境全体で使う場合（おすすめ）:
+   - Windows: %USERPROFILE%\\.copilot\\skills\\${skillName}\\SKILL.md
+   - macOS / Linux: ~/.copilot/skills/${skillName}/SKILL.md
+
+2. 特定リポジトリ内でチーム共有する場合:
+   - <repo>\\.github\\skills\\${skillName}\\SKILL.md
+
+配置後、GitHub Copilot Chat（Agent モード）で次のように話しかけると自動的に利用されます:
+- /${skillName} または自然な日本語での依頼
+
+${extraSetup}
+`;
+}
+
+// Zero-dependency ZIP builder (STORE mode, UTF-8 filenames, standard CRC-32).
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZipBlob(files: Array<{ name: string; content: string }>): Blob {
+  const encoder = new TextEncoder();
+  const localParts: Uint8Array<ArrayBuffer>[] = [];
+  const centralParts: Uint8Array<ArrayBuffer>[] = [];
+  let offset = 0;
+
+  const now = new Date();
+  const dosTime =
+    ((now.getHours() & 0x1f) << 11) |
+    ((now.getMinutes() & 0x3f) << 5) |
+    ((now.getSeconds() >> 1) & 0x1f);
+  const dosDate =
+    (((Math.max(now.getFullYear(), 1980) - 1980) & 0x7f) << 9) |
+    (((now.getMonth() + 1) & 0x0f) << 5) |
+    (now.getDate() & 0x1f);
+
+  for (const file of files) {
+    const nameBytes = encoder.encode(file.name);
+    const dataBytes = encoder.encode(file.content);
+    const checksum = crc32(dataBytes);
+
+    // Local File Header (30 bytes + filename)
+    const localHeader = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(localHeader.buffer);
+    lv.setUint32(0, 0x04034b50, true); // Local file header signature
+    lv.setUint16(4, 20, true); // Version needed to extract (2.0)
+    lv.setUint16(6, 0x0800, true); // General purpose bit flag (UTF-8)
+    lv.setUint16(8, 0, true); // Compression method: 0 (STORE)
+    lv.setUint16(10, dosTime, true);
+    lv.setUint16(12, dosDate, true);
+    lv.setUint32(14, checksum, true);
+    lv.setUint32(18, dataBytes.length, true);
+    lv.setUint32(22, dataBytes.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true); // Extra field length
+    localHeader.set(nameBytes, 30);
+
+    localParts.push(localHeader, dataBytes);
+
+    // Central Directory File Header (46 bytes + filename)
+    const centralHeader = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(centralHeader.buffer);
+    cv.setUint32(0, 0x02014b50, true); // Central directory signature
+    cv.setUint16(4, 20, true); // Version made by
+    cv.setUint16(6, 20, true); // Version needed to extract
+    cv.setUint16(8, 0x0800, true); // General purpose bit flag (UTF-8)
+    cv.setUint16(10, 0, true); // Compression method: 0 (STORE)
+    cv.setUint16(12, dosTime, true);
+    cv.setUint16(14, dosDate, true);
+    cv.setUint32(16, checksum, true);
+    cv.setUint32(20, dataBytes.length, true);
+    cv.setUint32(24, dataBytes.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true); // Extra field length
+    cv.setUint16(32, 0, true); // File comment length
+    cv.setUint16(34, 0, true); // Disk number start
+    cv.setUint16(36, 0, true); // Internal file attributes
+    cv.setUint32(38, 0, true); // External file attributes
+    cv.setUint32(42, offset, true); // Relative offset of local header
+    centralHeader.set(nameBytes, 46);
+
+    centralParts.push(centralHeader);
+    offset += localHeader.length + dataBytes.length;
+  }
+
+  let centralSize = 0;
+  for (const part of centralParts) {
+    centralSize += part.length;
+  }
+
+  // End of Central Directory Record (22 bytes)
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true); // EOCD signature
+  ev.setUint16(4, 0, true); // Disk number
+  ev.setUint16(6, 0, true); // Start disk
+  ev.setUint16(8, files.length, true); // Entries on this disk
+  ev.setUint16(10, files.length, true); // Total entries
+  ev.setUint32(12, centralSize, true); // Size of central directory
+  ev.setUint32(16, offset, true); // Offset of start of central directory
+  ev.setUint16(20, 0, true); // Comment length
+
+  return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
 }

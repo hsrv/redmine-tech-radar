@@ -626,7 +626,7 @@ function bindEvents(): void {
     setMenuOpen(false);
     if (state.data) {
       downloadSearchSkillMarkdown(state.data);
-      showToast('Search SKILL.md downloaded');
+      showToast('redmine-tech-radar-search.zip');
     }
   });
 
@@ -634,7 +634,7 @@ function bindEvents(): void {
     setMenuOpen(false);
     if (state.data) {
       downloadSkillMarkdown(state.data);
-      showToast('Submit SKILL.md downloaded');
+      showToast('redmine-tech-radar-submit.zip');
     }
   });
 
