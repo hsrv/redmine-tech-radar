@@ -2,6 +2,8 @@
 
 Redmineで管理しているITトレンド・技術調査チケットを、社内メンバー向けに **テクノロジーレーダー形式** で可視化する軽量OSSです。
 
+- **紹介ページ（LP）**: https://hsrv.github.io/redmine-tech-radar/
+
 ![Redmine Tech Radar Demo](docs/images/demo-screen.png)
 
 - **単一バイナリ配布（約8MB）**: Go標準ライブラリ中心＋フロントエンド（TypeScript/Vite）を `go:embed` で同梱。公開先WindowsサーバーにランタイムやDockerは不要です。
