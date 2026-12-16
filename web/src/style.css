@@ -483,7 +483,30 @@ textarea:focus-visible,
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   padding: 0 4px;
+}
+
+.list-meta-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-clear-filters {
+  border: none;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.btn-clear-filters:hover {
+  background: var(--primary);
+  color: #ffffff;
 }
 
 .item-list {

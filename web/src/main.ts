@@ -127,7 +127,7 @@ const state: AppState = {
   liveThemeOverride: null,
   colorPickerOpen: false,
   menuOpen: false,
-  zoomedQuadrantId: null,
+  zoomedQuadrantId: initialParams.quadrant !== 'all' ? initialParams.quadrant : null,
   selectedId: null,
   selectedDetail: null,
   detailLoading: false,
@@ -160,7 +160,7 @@ function showToast(text: string): void {
   }, 1800);
 }
 
-function syncUrlParams(): void {
+function syncUrlParams(push = false): void {
   const params = new URLSearchParams();
   if (state.query.trim()) params.set('q', state.query.trim());
   if (state.statusFilter !== 'all') params.set('status', state.statusFilter);
@@ -171,7 +171,11 @@ function syncUrlParams(): void {
 
   const qs = params.toString();
   const nextUrl = `${window.location.pathname}${qs ? '?' + qs : ''}`;
-  window.history.replaceState(null, '', nextUrl);
+  if (push) {
+    window.history.pushState({ itemId: state.selectedId }, '', nextUrl);
+  } else {
+    window.history.replaceState({ itemId: state.selectedId }, '', nextUrl);
+  }
 }
 
 function normalizeText(s: string): string {
@@ -416,7 +420,10 @@ function buildShell(): void {
           <select id="sort-select" class="select-pill"></select>
         </div>
         <div class="list-meta">
-          <span id="result-count"></span>
+          <span class="list-meta-left">
+            <span id="result-count"></span>
+            <button type="button" class="btn-clear-filters" id="btn-clear-filters" style="display:none"></button>
+          </span>
           <span id="fetched-at"></span>
         </div>
         <div class="archive-toggle-row" id="archive-toggle-row" style="display:none">
@@ -650,8 +657,33 @@ function bindEvents(): void {
   const qSelect = document.getElementById('quadrant-filter') as HTMLSelectElement;
   qSelect.addEventListener('change', () => {
     state.quadrantFilter = qSelect.value;
+    state.zoomedQuadrantId = qSelect.value === 'all' ? null : qSelect.value;
     syncUrlParams();
     renderContent();
+  });
+
+  document.getElementById('btn-clear-filters')!.addEventListener('click', () => {
+    state.query = '';
+    state.statusFilter = 'all';
+    state.quadrantFilter = 'all';
+    state.ringFilter = 'all';
+    state.tagFilter = 'all';
+    state.zoomedQuadrantId = null;
+    (document.getElementById('search-input') as HTMLInputElement).value = '';
+    syncUrlParams();
+    renderContent();
+  });
+
+  window.addEventListener('popstate', () => {
+    const params = parseInitialURLParams();
+    if (params.itemId === null) {
+      if (state.selectedId !== null) closeDrawer(false);
+      return;
+    }
+    if (params.itemId !== state.selectedId) {
+      const target = state.data?.items.find((i) => i.id === params.itemId);
+      if (target) void selectItem(target, false);
+    }
   });
 
   const rSelect = document.getElementById('ring-filter') as HTMLSelectElement;
@@ -802,7 +834,7 @@ function bindEvents(): void {
     }
   });
 
-  document.getElementById('btn-close-drawer')!.addEventListener('click', closeDrawer);
+  document.getElementById('btn-close-drawer')!.addEventListener('click', () => closeDrawer());
   document.getElementById('detail-drawer-backdrop')!.addEventListener('click', (e) => {
     if (e.target === e.currentTarget) closeDrawer();
   });
@@ -949,12 +981,15 @@ async function handleVote(item: TechItem): Promise<void> {
   try {
     const res = await voteItem(item.id);
     state.votedIds.add(item.id);
-    saveVotedIds(state.votedIds);
+    if (!state.data.demoMode) {
+      saveVotedIds(state.votedIds);
+    }
     const target = state.data.items.find((i) => i.id === item.id);
     if (target) target.votes = res.votes;
     if (state.selectedDetail && state.selectedDetail.id === item.id) {
       state.selectedDetail.votes = res.votes;
     }
+    showToast(msg().votedToast(res.votes));
     renderContent();
   } catch (e) {
     state.error = e instanceof Error ? e.message : 'Vote failed';
@@ -965,16 +1000,20 @@ async function handleVote(item: TechItem): Promise<void> {
   }
 }
 
-async function selectItem(item: TechItem): Promise<void> {
+async function selectItem(item: TechItem, pushHistory = true): Promise<void> {
   showTooltip(null);
   setMenuOpen(false);
+  const prevId = state.selectedId;
   const reqSeq = ++detailRequestSeq;
   state.selectedId = item.id;
   state.selectedDetail = null;
   state.detailLoading = true;
-  syncUrlParams();
+  syncUrlParams(pushHistory && prevId !== item.id);
   renderContent();
   renderDrawer();
+  document
+    .querySelector<HTMLElement>(`#item-list [data-item-id="${item.id}"]`)
+    ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 
   try {
     const detail = await fetchItemDetail(item.id);
@@ -996,12 +1035,12 @@ async function selectItem(item: TechItem): Promise<void> {
   }
 }
 
-function closeDrawer(): void {
+function closeDrawer(syncUrl = true): void {
   detailRequestSeq++;
   state.selectedId = null;
   state.selectedDetail = null;
   state.detailLoading = false;
-  syncUrlParams();
+  if (syncUrl) syncUrlParams();
   renderContent();
   renderDrawer();
 }
@@ -1352,6 +1391,16 @@ function renderContent(): void {
   const locale = state.lang === 'ja' ? 'ja-JP' : 'en-US';
 
   document.getElementById('result-count')!.textContent = t.showingCount(filtered.length, activeItems.length);
+  const clearBtn = document.getElementById('btn-clear-filters')!;
+  const hasFilters =
+    state.query.trim() !== '' ||
+    state.statusFilter !== 'all' ||
+    state.quadrantFilter !== 'all' ||
+    state.ringFilter !== 'all' ||
+    state.tagFilter !== 'all' ||
+    state.zoomedQuadrantId !== null;
+  clearBtn.textContent = t.clearFilters;
+  clearBtn.style.display = hasFilters ? 'inline-block' : 'none';
   document.getElementById('fetched-at')!.textContent = t.fetchedAt(new Date(state.data.fetchedAt).toLocaleTimeString(locale));
 
   const archRow = document.getElementById('archive-toggle-row')!;
@@ -1438,7 +1487,10 @@ function renderContent(): void {
   zoomEl.querySelectorAll<HTMLButtonElement>('[data-zoom-id]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.zoomId || null;
-      state.zoomedQuadrantId = state.zoomedQuadrantId === id ? null : id;
+      const nextZoom = state.zoomedQuadrantId === id ? null : id;
+      state.zoomedQuadrantId = nextZoom;
+      state.quadrantFilter = nextZoom ?? 'all';
+      syncUrlParams();
       renderContent();
     });
   });
@@ -1467,6 +1519,8 @@ function renderContent(): void {
     onHover: showTooltip,
     onToggleZoom: (qid) => {
       state.zoomedQuadrantId = qid;
+      state.quadrantFilter = qid ?? 'all';
+      syncUrlParams();
       renderContent();
     },
   });
@@ -1618,12 +1672,16 @@ async function loadRadarData(openInitialItem = false): Promise<void> {
   if (!state.data) renderContent();
   try {
     state.data = await fetchRadar();
+    if (openInitialItem && state.data.demoMode) {
+      // Keep demo votes session-local so restarting demo always allows re-testing voting.
+      state.votedIds = new Set();
+    }
     applyStaticTranslations();
     renderContent();
     if (openInitialItem && initialParams.itemId !== null) {
       const found = state.data.items.find((i) => i.id === initialParams.itemId);
       if (found) {
-        await selectItem(found);
+        await selectItem(found, false);
       }
     }
   } catch (e) {
