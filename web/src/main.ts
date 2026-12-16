@@ -410,6 +410,7 @@ function buildShell(): void {
           type="search"
           autocomplete="off"
         />
+        <div class="quick-presets" id="quick-presets"></div>
         <div class="status-chips" id="status-chips"></div>
         <div class="filter-strip">
           <select id="quadrant-filter" class="select-pill"></select>
@@ -1272,6 +1273,43 @@ function renderFilters(): void {
   };
 
   const chipsEl = document.getElementById('status-chips')!;
+  const presetsEl = document.getElementById('quick-presets')!;
+  const primaryRing = state.data.rings[0];
+  const isAdoptPreset = Boolean(primaryRing && state.ringFilter === primaryRing.id && state.statusFilter === 'all');
+  const isHotPreset = state.statusFilter === 'uninvestigated' && state.sortOrder === 'votes' && state.ringFilter === 'all';
+  presetsEl.innerHTML = `
+    ${
+      primaryRing
+        ? `<button type="button" class="preset-btn${isAdoptPreset ? ' is-active' : ''}" id="preset-adopt">${escapeHtml(t.presetAdoptOnly(primaryRing.name))}</button>`
+        : ''
+    }
+    <button type="button" class="preset-btn${isHotPreset ? ' is-active' : ''}" id="preset-hot-uninvestigated">${escapeHtml(t.presetHotUninvestigated)}</button>
+  `;
+  document.getElementById('preset-adopt')?.addEventListener('click', () => {
+    if (!primaryRing) return;
+    if (isAdoptPreset) {
+      state.ringFilter = 'all';
+    } else {
+      state.ringFilter = primaryRing.id;
+      state.statusFilter = 'all';
+    }
+    syncUrlParams();
+    renderContent();
+  });
+  document.getElementById('preset-hot-uninvestigated')?.addEventListener('click', () => {
+    if (isHotPreset) {
+      state.statusFilter = 'all';
+      state.sortOrder = 'updated';
+    } else {
+      state.statusFilter = 'uninvestigated';
+      state.ringFilter = 'all';
+      state.sortOrder = 'votes';
+    }
+    const sortEl = document.getElementById('sort-select') as HTMLSelectElement | null;
+    if (sortEl) sortEl.value = state.sortOrder;
+    syncUrlParams();
+    renderContent();
+  });
   const chipDefs: Array<{ id: InvestigationStatus | 'all'; label: string; count: number }> = [
     { id: 'all', label: t.all, count: counts.all },
     { id: 'investigated', label: statusLabel('investigated'), count: counts.investigated },
